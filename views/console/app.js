@@ -32,6 +32,7 @@ const manageStart = byId('manage-start');
 const manageEnd = byId('manage-end');
 const manageQuery = byId('manage-query');
 const managedMessages = byId('managed-messages');
+const manageExport = byId('manage-export');
 const cleanupForm = byId('cleanup-form');
 const cleanupFields = byId('cleanup-fields');
 const cleanupDialog = byId('cleanup-dialog');
@@ -579,6 +580,7 @@ function selectedManageGroup() {
 function updateManageActions() {
   manageFields.disabled = !bootstrap || cleanupDeleting;
   manageQuery.disabled = !selectedManageGroup() || Boolean(managedRequest) || cleanupDeleting;
+  manageExport.disabled = !selectedManageGroup() || Boolean(managedRequest) || cleanupDeleting;
   manageQuery.textContent = managedRequest ? '查询中…' : '查询消息';
   byId('manage-prev').disabled = !managedPage?.previous.length || Boolean(managedRequest) || cleanupDeleting;
   byId('manage-next').disabled = !managedPage?.next || Boolean(managedRequest) || cleanupDeleting;
@@ -667,6 +669,36 @@ function beginManagedQuery() {
   }
   void fetchManagedPage();
 }
+
+manageExport.addEventListener('click', async () => {
+  if (!manageForm.reportValidity() || !selectedManageGroup() || managedRequest) return;
+  if (manageStart.value && manageEnd.value && manageStart.value > manageEnd.value) {
+    showMessage('manage-error', '浏览结束日期不能早于开始日期。');
+    return;
+  }
+  manageExport.disabled = true;
+  showMessage('manage-error');
+  showMessage('manage-status', '正在准备 JSON 导出…');
+  try {
+    const result = await bridge.apiPost('messages/export', {
+      source: manageSource.value, group: manageGroup.value,
+      start: manageStart.value, end: manageEnd.value,
+    });
+    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `messages-${manageGroup.value.replace(/[^a-zA-Z0-9_-]+/g, '_')}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showMessage('manage-status', `已导出 ${numberFormat.format(result.messages.length)} 条消息。`);
+  } catch (error) {
+    showMessage('manage-error', `导出失败：${errorMessage(error)}`);
+    showMessage('manage-status', '导出失败，请重试。');
+  } finally {
+    updateManageActions();
+  }
+});
 
 function updateCleanupControls() {
   const plugin = manageSource.value === 'plugin';

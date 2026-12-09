@@ -105,7 +105,7 @@
             </fieldset>
             <p id="manage-source-note" class="hint">插件归档仅展示留存文本；消息时间不代表完整采集覆盖。</p>
             <p id="manage-group-note" class="hint" role="status">正在加载可管理的群组…</p>
-            <div class="manage-actions"><button type="submit" id="manage-query" class="button primary" disabled><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>查询消息</button><p id="manage-status" class="feedback" role="status">请选择群组后查询；日期留空表示不限制该侧时间。</p></div>
+            <div class="manage-actions"><button type="submit" id="manage-query" class="button primary" disabled><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>查询消息</button><button type="button" id="manage-export" class="button secondary" disabled>导出 JSON</button><p id="manage-status" class="feedback" role="status">请选择群组后查询；日期留空表示不限制该侧时间。</p></div>
             <p id="manage-error" class="notice" role="alert" hidden></p>
           </form>
           <div id="managed-result" aria-busy="false">

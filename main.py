@@ -86,6 +86,7 @@ class AmikudaChan(Star):
             ("reports", "POST", self.create_report),
             ("reports/<report_id>", "GET", self.report),
             ("messages/query", "POST", self.query_messages),
+            ("messages/export", "POST", self.export_messages),
             ("messages/cleanup/preview", "POST", self.preview_cleanup),
             ("messages/cleanup", "POST", self.cleanup_messages),
         )
@@ -183,6 +184,36 @@ class AmikudaChan(Star):
         except sqlite3.Error:
             return error_response("读取插件消息归档失败。", status_code=503)
         return json_response({"source": source, "group": key, "label": self._groups[key], **page})
+
+    async def export_messages(self):
+        if self._closing:
+            return error_response("插件正在重载，请稍后再试。", status_code=503)
+        now = int(time.time())
+        try:
+            source, key, start, end = message_filters(await request.json(default={}), self._groups, now)
+            cursor = None
+            messages = []
+            while True:
+                page = await (
+                    asyncio.to_thread(self._store.messages, key, start, end, now, cursor, 500)
+                    if source == "plugin" else
+                    browse_history(self.context.message_history_manager, key, self._groups[key],
+                                   self._platform_types, start, end, cursor, 500)
+                )
+                messages.extend(page["messages"])
+                cursor = page["next_cursor"]
+                if cursor is None:
+                    break
+        except (TypeError, ValueError) as exc:
+            return error_response(str(exc), status_code=400)
+        except HistoryReadError as exc:
+            return error_response(str(exc), status_code=503)
+        except sqlite3.Error:
+            return error_response("读取插件消息归档失败。", status_code=503)
+        return json_response({"source": source, "group": key, "label": self._groups[key],
+                              "start": iso(start) if start is not None else None,
+                              "end": iso(end) if end is not None else None,
+                              "messages": messages})
 
     async def preview_cleanup(self):
         if self._closing:
