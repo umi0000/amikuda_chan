@@ -129,8 +129,16 @@ function providerLabel(report) {
   return report.provider_label || report.provider_id || '未指定模型';
 }
 
+function groupDisplay({ key, label }) {
+  const fallback = key.replace(':', ' · ');
+  if (!label || label === fallback || label === key) {
+    label = bootstrap?.groups.find(group => group.key === key)?.label;
+  }
+  return label && label !== fallback && label !== key ? `${label}（${key}）` : key;
+}
+
 function groupLabels(groups) {
-  return groups.map(({ key, label }) => label || key).join('、');
+  return groups.map(groupDisplay).join('、');
 }
 
 function selectTab(active, focus = false) {
@@ -231,7 +239,7 @@ function renderCoverage(coverage, source) {
   for (const group of coverage) {
     const item = node('li', 'coverage-item');
     const title = node('div', 'coverage-heading');
-    title.append(node('strong', '', group.label || group.key), node('span', 'hint', textCount(group.count)));
+    title.append(node('strong', '', groupDisplay(group)), node('span', 'hint', textCount(group.count)));
     title.append(group.partial === null
       ? node('span', 'badge', '完整性未知')
       : node('span', group.partial ? 'badge partial' : 'badge completed', group.partial ? '采集覆盖不完整' : '已知时段已覆盖'));
@@ -258,7 +266,7 @@ function renderDetail(report) {
   const summary = node('dl', 'detail-meta');
   for (const [label, value] of [
     ['消息来源', sourceLabel(report.source)],
-    ['群组', report.groups.map(({ key, label }, i) => `G${i + 1}：${label || key}`).join('；')],
+    ['群组', report.groups.map((group, i) => `G${i + 1}：${groupDisplay(group)}`).join('；')],
     ['报告模型', providerLabel(report)],
     ['时间范围（北京时间）', timeRange(report.start, report.end)],
     ['创建时间', formatMoment(report.created_at)],
@@ -347,7 +355,7 @@ function renderGroups() {
   const groups = bootstrap.groups;
   let visibleCount = 0;
   for (const group of groups) {
-    const name = group.label || group.key;
+    const name = groupDisplay(group);
     if (search && !`${name} ${group.key}`.toLocaleLowerCase('zh-CN').includes(search)) continue;
     const label = node('label', 'group-option');
     label.title = group.key;
@@ -605,7 +613,7 @@ function resetManagedPages() {
 
 function renderManageGroups() {
   const previous = manageGroup.value;
-  manageGroup.replaceChildren(new Option('请选择群组', ''), ...bootstrap.groups.map(({ key, label }) => new Option(label ? `${label}（${key}）` : key, key)));
+  manageGroup.replaceChildren(new Option('请选择群组', ''), ...bootstrap.groups.map(group => new Option(groupDisplay(group), group.key)));
   manageGroup.value = bootstrap.groups.some(({ key }) => key === previous) ? previous : '';
   byId('manage-group-note').textContent = bootstrap.groups.length
     ? '仅显示当前获准监控的群组；每次浏览和清理均只针对一个群组。'
@@ -716,7 +724,7 @@ function updateCleanupControls() {
   cleanupStart.disabled = !dates;
   cleanupEnd.disabled = !dates;
   byId('cleanup-scope').textContent = group
-    ? `当前清理群组：${group.label || group.key}（${group.key}）。上方浏览日期不会影响清理范围。`
+    ? `当前清理群组：${groupDisplay(group)}。上方浏览日期不会影响清理范围。`
     : '请先在上方单选一个群组。';
   cleanupPreviewButton.disabled = cleanupFields.disabled;
   cleanupPreviewButton.textContent = cleanupRequest ? '预览中…' : '预览清理数量';
@@ -767,7 +775,7 @@ cleanupForm.addEventListener('submit', async (event) => {
       : `${formatMoment(result.end, true)} 之前（不含此时刻；起点不限）`;
     byId('cleanup-summary').replaceChildren(
       cleanupSummaryItem('来源', '插件归档'),
-      cleanupSummaryItem('群组', `${result.label || result.group}（${result.group}）`),
+      cleanupSummaryItem('群组', groupDisplay({ key: result.group, label: result.label })),
       cleanupSummaryItem('实际清理时间范围（北京时间）', range),
       cleanupSummaryItem('将永久删除', `${numberFormat.format(result.count)} 条消息`),
     );
@@ -967,7 +975,7 @@ function renderAutoField(field) {
       box.type = 'checkbox';
       box.name = key;
       box.value = value;
-      option.append(box, node('span', '', name ? `${name}（${value}）` : value));
+      option.append(box, node('span', '', groupDisplay({ key: value, label: name })));
       group.append(option);
     }
     wrapper.append(group);
@@ -1042,7 +1050,7 @@ function renderAuto(data) {
   for (const [select, prompt] of [[byId('auto-log-group'), '全部群组'], [byId('auto-replay-group'), '请选择群组']]) {
     const selected = select.value;
     select.replaceChildren(new Option(prompt, ''));
-    for (const { key, label } of data.groups) select.add(new Option(label ? `${label}（${key}）` : key, key));
+    for (const group of data.groups) select.add(new Option(groupDisplay(group), group.key));
     if (selected && data.groups.some(({ key }) => key === selected)) select.value = selected;
   }
   if (firstLoad) renderReplay(data.replay);
@@ -1088,7 +1096,7 @@ autoForm.addEventListener('submit', (event) => {
     return;
   }
   byId('auto-live-groups').textContent = autoData.groups.filter(({ key }) => settings.groups.includes(key))
-    .map(({ key, label }) => label ? `${label}（${key}）` : key).join('、');
+    .map(groupDisplay).join('、');
   liveDialog.returnValue = '';
   liveDialog.addEventListener('close', () => {
     if (liveDialog.returnValue === 'live') void saveAuto(settings);
@@ -1160,7 +1168,7 @@ function renderAutoLog(log) {
   const summary = node('summary', '', `${logActions[log.action]} · ${logResults[log.result]}`);
   const badge = node('span', 'badge', log.feedback);
   badge.hidden = !log.feedback;
-  const meta = `${formatMoment(log.at * 1000, true)} · ${logModes[log.mode]} · ${log.group}`;
+  const meta = `${formatMoment(log.at * 1000, true)} · ${logModes[log.mode]} · ${groupDisplay(autoData.groups.find(g => g.key === log.group) || { key: log.group })}`;
   summary.append(badge, node('span', 'managed-meta', meta), node('span', 'managed-meta', log.reason));
   details.append(summary);
   details.addEventListener('toggle', () => {

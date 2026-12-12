@@ -64,6 +64,9 @@ class AmikudaChan(Star):
             for platform in context.get_config().get("platform", [])
         }
         self._groups = group_scopes(config.get("collect_groups", []), self._platform_types)
+        self._group_names = {}
+        self._aliases = {}
+        self._next_group_lookup = 0
         self._retention = config.get("retention_days", 30)
         if type(self._retention) is not int or not 1 <= self._retention <= 366:
             raise ValueError("正文保留天数须为 1–366 的整数。")
@@ -77,6 +80,7 @@ class AmikudaChan(Star):
     async def initialize(self) -> None:
         path = StarTools.get_data_dir(PLUGIN_NAME)
         path.mkdir(parents=True, exist_ok=True)
+        await self._refresh_names()
         self._store = Store(path / "reports.sqlite3")
         await asyncio.to_thread(self._store.open, self._groups, int(time.time()), self._retention)
         self._auto = AutoService(self, path / "reports.sqlite3")
@@ -108,6 +112,8 @@ class AmikudaChan(Star):
                 return error_response("插件正在重载。", status_code=503)
             try:
                 data = {} if action == "get" else await request.json(default={})
+                if action == "get" and any(k == v for k, v in self._groups.items()):
+                    await self._refresh_names(lookup=True)
                 return json_response(await self._auto.api(action, data))
             except ValueError as exc:
                 return error_response(str(exc), status_code=400)
@@ -149,6 +155,10 @@ class AmikudaChan(Star):
         message_id = event.message_obj.message_id
         if not message_id:
             return
+        name = getattr(getattr(event.message_obj, "group", None), "group_name", None)
+        if isinstance(name, str) and name.strip():
+            self._group_names[key] = name.strip()
+            self._groups[key] = self._aliases.get(key) or name.strip()
         at, sender, text, reply_to = _message_data(event)
         if self._auto.enabled(key):
             if self._auto.cfg["mode"] == "live":
@@ -179,7 +189,46 @@ class AmikudaChan(Star):
             models[meta.id] = f"{meta.model} · {meta.id}" if meta.model and meta.model != meta.id else meta.id
         return models
 
+    async def _refresh_names(self, *, lookup=False):
+        if not self._groups:
+            return
+        origins = {key.replace(":", ":GroupMessage:", 1): key for key in self._groups}
+        stored = {}
+        try:
+            rows = await self.context.get_db().get_umo_aliases(list(origins))
+        except Exception as exc:
+            logger.warning(f"读取群会话名称失败：{type(exc).__name__}")
+        else:
+            self._aliases.clear()
+            for row in rows:
+                key = origins[row.umo]
+                if alias := (row.user_alias or "").strip():
+                    self._aliases[key] = alias
+                if name := (row.auto_name or "").strip():
+                    stored[key] = name
+
+        async def load_onebot(platform):
+            try:
+                async with asyncio.timeout(3):
+                    client = self.context.get_platform_inst(platform).get_client()
+                    rooms = await client.get_group_list()
+                for room in rooms:
+                    key = f"{platform}:{room['group_id']}"
+                    if key in self._groups and (name := (room.get("group_name") or "").strip()):
+                        self._group_names[key] = name
+            except Exception as exc:
+                logger.warning(f"读取 {platform} 群列表失败：{type(exc).__name__}")
+
+        if lookup and time.monotonic() >= self._next_group_lookup:
+            self._next_group_lookup = time.monotonic() + 60
+            platforms = {key.partition(":")[0] for key in self._groups
+                         if key not in self._aliases and key not in self._group_names and key not in stored}
+            await asyncio.gather(*(load_onebot(p) for p in platforms if self._platform_types.get(p) == "aiocqhttp"))
+        for key in self._groups:
+            self._groups[key] = self._aliases.get(key) or self._group_names.get(key) or stored.get(key) or key
+
     async def bootstrap(self):
+        await self._refresh_names(lookup=True)
         settings = await asyncio.to_thread(self._store.settings, DEFAULT_PROMPT)
         return json_response({
             "groups": [{"key": key, "label": label} for key, label in self._groups.items()],
