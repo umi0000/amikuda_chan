@@ -12,6 +12,7 @@
     <symbol id="icon-book" viewBox="0 0 24 24"><path d="M6 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m-2 13a2 2 0 0 1 2-2h12M9 8h6m-6 3h4"/></symbol>
     <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/></symbol>
     <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--tab-fill, var(--canvas))"/><circle cx="15" cy="17" r="2.5" fill="var(--tab-fill, var(--canvas))"/></symbol>
+    <symbol id="icon-reply" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"/></symbol>
     <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5m-4.4-3a8 8 0 0 1 13-3L20 9M4 15l2.4 3a8 8 0 0 0 13-3"/></symbol>
     <symbol id="icon-inbox" viewBox="0 0 24 24"><path d="M4 11 7 5h10l3 6v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm0 0h5l1 3h4l1-3h5"/></symbol>
@@ -29,6 +30,7 @@
         <div class="tabs" role="tablist" aria-label="报告工作台导航">
           <button type="button" role="tab" id="tab-home" aria-selected="true" aria-controls="home-panel"><svg class="icon" aria-hidden="true"><use href="#icon-home"/></svg>首页</button>
           <button type="button" role="tab" id="tab-manage" aria-selected="false" aria-controls="manage-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#icon-inbox"/></svg>消息管理</button>
+          <button type="button" role="tab" id="tab-auto" aria-selected="false" aria-controls="auto-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#icon-reply"/></svg>自动回复</button>
           <button type="button" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings-panel" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#icon-settings"/></svg>配置</button>
         </div>
       </div>
@@ -119,7 +121,7 @@
           </nav>
         </section>
         <section class="card manage-card" aria-labelledby="cleanup-title">
-          <header class="card-header"><div><h2 id="cleanup-title">清理插件归档</h2><p>只清理当前单选群组的插件消息；已生成报告保留，AstrBot 原生存储绝不会被修改。</p></div></header>
+          <header class="card-header"><div><h2 id="cleanup-title">清理插件归档</h2><p>清理选定范围内的插件消息；已生成报告保留，AstrBot 原生存储绝不会被修改。</p></div></header>
           <div class="manage-body">
             <p id="cleanup-readonly" class="notice advisory" role="status" hidden>AstrBot 历史为只读来源，不支持清理。请选择插件归档以管理插件消息。</p>
             <form id="cleanup-form">
@@ -134,6 +136,7 @@
                   </div>
                 </div>
                 <p id="cleanup-scope" class="hint">请先在上方单选一个群组。</p>
+                <p class="notice advisory">清理将同时移除该群全部自动回复日志、反馈与问题记录，不受所选日期范围限制。</p>
                 <div class="manage-actions"><button type="submit" id="cleanup-preview" class="button secondary" aria-haspopup="dialog" disabled>预览清理数量</button><p class="hint">预览不会删除消息；核对实际范围和数量后，还需在弹窗中明确确认。</p></div>
               </fieldset>
             </form>
@@ -141,6 +144,80 @@
             <p id="cleanup-status" class="feedback" role="status"></p>
           </div>
         </section>
+      </section>
+
+      <section id="auto-panel" role="tabpanel" aria-labelledby="tab-auto" tabindex="0" hidden>
+        <div class="settings-heading">
+          <p class="eyebrow">报告工作台 <span aria-hidden="true">/</span> 群聊助手</p>
+          <h1>自动回复</h1>
+          <p id="auto-current" role="status">正在加载自动回复配置…</p>
+        </div>
+        <div id="auto-load-error" class="notice banner" role="alert" hidden>
+          <span id="auto-load-message"></span>
+          <button type="button" id="auto-retry" class="button secondary">重试</button>
+        </div>
+        <div id="auto-workspace" hidden>
+          <div class="tabs auto-tabs" role="tablist" aria-label="自动回复">
+            <button type="button" role="tab" id="tab-auto-config" aria-selected="true" aria-controls="auto-config">回复配置</button>
+            <button type="button" role="tab" id="tab-auto-logs" aria-selected="false" aria-controls="auto-logs" tabindex="-1">判断日志</button>
+            <button type="button" role="tab" id="tab-auto-replay" aria-selected="false" aria-controls="auto-replay" tabindex="-1">历史回放</button>
+          </div>
+          <section id="auto-config" role="tabpanel" aria-labelledby="tab-auto-config" tabindex="0" class="card">
+            <header class="card-header"><div><h2>回复配置</h2><p>建议先用观察模式验证效果。修改和恢复默认值都只影响表单，保存后才会生效。</p></div></header>
+            <form id="auto-form" class="manage-body">
+              <fieldset id="auto-fields"></fieldset>
+              <p id="auto-config-error" class="notice" role="alert" hidden></p>
+              <div class="manage-actions">
+                <button type="submit" id="auto-save" class="button primary">保存配置</button>
+                <button type="button" id="auto-reset" class="button secondary">全部恢复默认</button>
+                <p id="auto-config-status" class="feedback" role="status"></p>
+              </div>
+            </form>
+          </section>
+          <section id="auto-logs" role="tabpanel" aria-labelledby="tab-auto-logs" tabindex="0" class="card" hidden>
+            <header class="card-header"><div><h2>判断日志</h2><p>按判断时间筛选（北京时间）。展开记录查看详情并标记判断是否准确。</p></div></header>
+            <form id="auto-log-form" class="manage-body">
+              <fieldset id="auto-log-fields" class="manage-filters">
+                <label class="field"><span>群组</span><select id="auto-log-group" name="group"></select></label>
+                <label class="field"><span>模式</span><select id="auto-log-mode" name="mode"></select></label>
+                <label class="field"><span>判断动作</span><select id="auto-log-action" name="action"></select></label>
+                <label class="field"><span>执行结果</span><select id="auto-log-result" name="result"></select></label>
+                <label class="field"><span>开始日期</span><input type="date" name="start"></label>
+                <label class="field"><span>结束日期（含当天）</span><input type="date" name="end"></label>
+              </fieldset>
+              <div class="manage-actions">
+                <button type="submit" id="auto-log-query" class="button primary">查询日志</button>
+                <p id="auto-log-status" class="feedback" role="status"></p>
+              </div>
+              <p id="auto-log-error" class="notice" role="alert" hidden></p>
+            </form>
+            <ol id="auto-log-list" class="managed-messages" aria-label="判断记录"></ol>
+            <nav class="manage-pagination" aria-label="判断日志分页">
+              <button type="button" id="auto-log-prev" class="button secondary" disabled>上一页</button>
+              <span id="auto-log-page" class="hint" role="status"></span>
+              <button type="button" id="auto-log-next" class="button secondary" disabled>下一页</button>
+            </nav>
+          </section>
+          <section id="auto-replay" role="tabpanel" aria-labelledby="tab-auto-replay" tabindex="0" class="card" hidden>
+            <header class="card-header"><div><h2>历史回放</h2><p>使用已保存的模型和提示词，按时间顺序处理插件归档。日期按北京时间计算。</p></div></header>
+            <form id="auto-replay-form" class="manage-body">
+              <p class="notice advisory" id="auto-replay-warning">回放会调用模型并消耗配额，但不会向群里发送任何消息。建议先选一天测试。</p>
+              <fieldset id="auto-replay-fields" class="manage-filters">
+                <label class="field auto-wide"><span>插件归档群组</span><select id="auto-replay-group" name="group" required></select></label>
+                <label class="field"><span>开始日期</span><input type="date" name="start" required></label>
+                <label class="field"><span>结束日期（含当天）</span><input type="date" name="end" required></label>
+              </fieldset>
+              <div class="manage-actions">
+                <button type="submit" id="auto-replay-start" class="button primary" aria-describedby="auto-replay-warning">开始回放</button>
+                <button type="button" id="auto-replay-stop" class="button danger-button" hidden>停止回放</button>
+                <button type="button" id="auto-replay-refresh" class="button secondary">刷新状态</button>
+                <p id="auto-replay-status" class="feedback" role="status"></p>
+              </div>
+              <p id="auto-replay-error" class="notice" role="alert" hidden></p>
+              <button type="button" id="auto-replay-logs" class="button secondary">查看回放日志</button>
+            </form>
+          </section>
+        </div>
       </section>
 
       <section id="settings-panel" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
@@ -171,6 +248,20 @@
       </section>
     </main>
   </div>
+
+  <dialog id="auto-live-dialog" aria-labelledby="auto-live-title" aria-describedby="auto-live-warning auto-live-groups">
+    <form method="dialog" class="dialog-layout">
+      <header class="dialog-header"><h2 id="auto-live-title">确认开启自动发送？</h2></header>
+      <div class="dialog-body">
+        <p id="auto-live-warning" class="notice advisory">保存后，机器人会消耗模型配额，并将生成的回复直接发送到以下群聊。若只想查看效果，请取消并选择观察模式。</p>
+        <p id="auto-live-groups"></p>
+      </div>
+      <footer class="dialog-footer">
+        <button class="button secondary" value="cancel" autofocus>取消</button>
+        <button id="auto-live-confirm" class="button danger-button" value="live">确认保存并发送</button>
+      </footer>
+    </form>
+  </dialog>
 
   <dialog id="new-report-dialog" aria-labelledby="draft-title">
     <form id="report-form" class="dialog-layout">
@@ -257,7 +348,7 @@
     <div class="dialog-layout">
       <header class="dialog-header"><div><p class="eyebrow">插件归档</p><h2 id="cleanup-dialog-title">确认永久清理消息</h2></div></header>
       <div class="dialog-body">
-        <p id="cleanup-warning" class="notice advisory">此操作不可撤销。仅删除以下插件归档消息，保留已生成报告，不影响 AstrBot 原生存储。</p>
+        <p id="cleanup-warning" class="notice advisory">此操作不可撤销。除以下插件归档消息外，清理将同时移除该群全部自动回复日志、反馈与问题记录。已生成报告和 AstrBot 原生存储不受影响。</p>
         <dl id="cleanup-summary" class="detail-meta"></dl>
         <p class="hint">时间为北京时间（Asia/Shanghai）。预览凭证短时有效；过期或消息数量变化后必须重新预览。</p>
         <p id="cleanup-dialog-error" class="notice" role="alert" hidden></p>

@@ -340,11 +340,37 @@ dialog::backdrop { background: var(--shade); }
 #cleanup-summary { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 #cleanup-summary dd { white-space: pre-wrap; }
 
+.auto-tabs { width: fit-content; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 16px; }
+.auto-section { border-block-end: 1px solid var(--line); }
+.auto-section > summary, .auto-log > summary { min-height: 48px; padding-block: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.auto-section > summary:hover, .auto-log > summary:hover { color: var(--accent-ink); }
+.auto-section > summary .hint { margin-left: 10px; }
+.auto-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px 20px; }
+.auto-wide { grid-column: 1 / -1; }
+.auto-field { min-width: 0; }
+.auto-field-heading { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: .9375rem; font-weight: 650; }
+.auto-field-heading label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.auto-field-heading input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); margin: 0; }
+.auto-default { padding: 4px 8px; font-size: .8125rem; color: var(--accent-ink); background: transparent; }
+.auto-default:hover { background: var(--accent-wash); }
+.auto-section > .auto-default { margin-block: 8px; }
+.auto-field .hint, .auto-field .notice { margin-top: 6px; }
+.auto-log { border-block-start: 1px solid var(--line); padding-block: 6px; }
+.auto-log .badge { margin-inline-start: 8px; }
+.auto-log summary .managed-meta { display: block; font-weight: 400; }
+.auto-log .detail-section { max-height: 52vh; overflow: auto; }
+.auto-log-details dt { overflow-wrap: anywhere; }
+.auto-log-details dd + dt { margin-top: 12px; }
+.auto-log .manage-actions { margin-block: 12px; align-items: flex-end; }
+.auto-log .field { flex: 1 1 180px; }
+.auto-log .feedback { align-self: center; }
+
 @media (max-width: 650px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
   .hero-art { display: none; }
   .masthead-inner { min-height: 64px; gap: 12px; flex-wrap: wrap; padding-block: 12px; }
-  .tabs { margin-inline-start: auto; gap: 3px; }
+  .masthead .tabs { margin-inline-start: auto; }
+  .tabs { gap: 3px; }
   .tabs button { padding-inline: 10px; }
   .card-header { padding: 16px; }
   .report-list { padding-inline: 7px; }
@@ -363,7 +389,7 @@ dialog::backdrop { background: var(--shade); }
   .manage-filters, .manage-filters .dates-fields { grid-template-columns: minmax(0, 1fr); }
   .masthead-inner { align-items: flex-start; }
   .tabs { width: 100%; margin-inline-start: 0; }
-  .tabs button { flex: 1; }
+  .tabs button { flex: 1 1 auto; padding-inline: 5px; white-space: nowrap; }
   .manage-pagination .button { min-width: 80px; }
 }
 

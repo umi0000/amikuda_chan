@@ -8,10 +8,11 @@ from collections.abc import Callable
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import At, Plain, Reply
+from astrbot.api.message_components import At, Image, Plain, Reply
 from astrbot.api.star import Context, Star, StarTools
 from astrbot.api.web import error_response, json_response, request
 
+from .auto_service import AutoService
 from .collection import collection_key, group_scopes
 from .history_source import HistoryReadError, browse_history, read_history
 from .message_management import (
@@ -71,15 +72,23 @@ class AmikudaChan(Star):
         self._closing = False
         self._cleanup_previews: dict[str, dict] = {}
         self._store: Store
+        self._auto: AutoService
 
     async def initialize(self) -> None:
         path = StarTools.get_data_dir(PLUGIN_NAME)
         path.mkdir(parents=True, exist_ok=True)
         self._store = Store(path / "reports.sqlite3")
         await asyncio.to_thread(self._store.open, self._groups, int(time.time()), self._retention)
+        self._auto = AutoService(self, path / "reports.sqlite3")
+        await self._auto.open()
         self._heartbeat_task = asyncio.create_task(self._heartbeat())
         routes: tuple[tuple[str, str, Callable], ...] = (
             ("bootstrap", "GET", self.bootstrap),
+            ("auto", "GET", self._auto_api("get")),
+            ("auto", "POST", self._auto_api("save")),
+            ("auto/logs", "POST", self._auto_api("logs")),
+            ("auto/feedback", "POST", self._auto_api("feedback")),
+            ("auto/replay", "POST", self._auto_api("replay")),
             ("settings", "POST", self.save_settings),
             ("preview", "POST", self.preview),
             ("reports", "GET", self.reports),
@@ -93,9 +102,25 @@ class AmikudaChan(Star):
         for path, method, handler in routes:
             self.context.register_web_api(f"/{PLUGIN_NAME}/{path}", handler, [method], path)
 
+    def _auto_api(self, action):
+        async def handle():
+            if self._closing:
+                return error_response("插件正在重载。", status_code=503)
+            try:
+                data = {} if action == "get" else await request.json(default={})
+                return json_response(await self._auto.api(action, data))
+            except ValueError as exc:
+                return error_response(str(exc), status_code=400)
+            except sqlite3.Error:
+                return error_response("读写自动回复数据失败。", status_code=503)
+        return handle
+
     async def terminate(self) -> None:
         self._closing = True
         self._cleanup_previews.clear()
+        if hasattr(self, "_auto"):
+            async with self._auto.lock:
+                await self._auto.stop()
         if self._heartbeat_task:
             self._heartbeat_task.cancel()
             await asyncio.gather(self._heartbeat_task, return_exceptions=True)
@@ -110,6 +135,7 @@ class AmikudaChan(Star):
             await asyncio.sleep(_HEARTBEAT_SECONDS)
             try:
                 await asyncio.to_thread(self._store.heartbeat, int(time.time()))
+                await self._auto.prune(int(time.time()))
             except sqlite3.Error as exc:
                 logger.error(f"{PLUGIN_NAME}: 更新采集状态失败 ({type(exc).__name__})")
 
@@ -124,6 +150,22 @@ class AmikudaChan(Star):
         if not message_id:
             return
         at, sender, text, reply_to = _message_data(event)
+        if self._auto.enabled(key):
+            if self._auto.cfg["mode"] == "live":
+                # AstrBot 4.29.4's ProcessStage invokes the default agent when NOT event.call_llm.
+                event.should_call_llm(True)
+            parts = event.get_messages()
+            mention = any(isinstance(c, At) and str(c.qq) == str(event.get_self_id()) for c in parts)
+            image = any(isinstance(c, Image) for c in parts)
+            if (text or mention or image or reply_to) and not text.startswith("/"):
+                try:
+                    await self._auto.receive(key, dict(
+                        id=str(message_id), at=at, sender=sender, text=text, reply_to=reply_to,
+                        mention=mention, image=image, bot=False, self_id=str(event.get_self_id()),
+                        umo=event.unified_msg_origin, platform=event.get_platform_name(),
+                    ))
+                except sqlite3.Error as exc:
+                    logger.error(f"{PLUGIN_NAME}: 自动回复队列写入失败 ({type(exc).__name__})")
         if text:
             try:
                 await asyncio.to_thread(self._store.record, key, str(message_id), at, sender, text, reply_to)
@@ -259,10 +301,7 @@ class AmikudaChan(Star):
         if preview["group"] not in self._groups:
             return error_response("该群已不在当前监控范围内。", status_code=400)
         try:
-            deleted = await asyncio.to_thread(
-                self._store.cleanup, preview["group"], preview["start"], preview["end"],
-                now, preview["count"],
-            )
+            deleted = await self._auto.cleanup(preview, now)
         except ValueError as exc:
             return error_response(str(exc), status_code=409)
         except sqlite3.Error:

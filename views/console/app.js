@@ -42,7 +42,8 @@ const cleanupMode = byId('cleanup-mode');
 const cleanupBefore = byId('cleanup-before');
 const cleanupStart = byId('cleanup-start');
 const cleanupEnd = byId('cleanup-end');
-const tabs = [homeTab, manageTab, settingsTab];
+const tabs = [homeTab, manageTab, byId('tab-auto'), settingsTab];
+const autoTabs = [byId('tab-auto-config'), byId('tab-auto-logs'), byId('tab-auto-replay')];
 
 const statusLabels = { running: '生成中', completed: '已完成', failed: '生成失败' };
 function coverageExplanation(source) {
@@ -133,23 +134,25 @@ function groupLabels(groups) {
 }
 
 function selectTab(active, focus = false) {
-  for (const tab of tabs) {
+  for (const tab of tabs.includes(active) ? tabs : autoTabs) {
     const selected = tab === active;
     tab.setAttribute('aria-selected', String(selected));
     tab.tabIndex = selected ? 0 : -1;
     byId(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   if (focus) active.focus();
+  syncAutoPanel();
 }
 
-for (const tab of tabs) {
+for (const tab of [...tabs, ...autoTabs]) {
+  const list = tabs.includes(tab) ? tabs : autoTabs;
   tab.addEventListener('click', () => selectTab(tab));
   tab.addEventListener('keydown', (event) => {
     const destination = {
-      Home: homeTab,
-      End: settingsTab,
-      ArrowLeft: tabs[(tabs.indexOf(tab) + tabs.length - 1) % tabs.length],
-      ArrowRight: tabs[(tabs.indexOf(tab) + 1) % tabs.length],
+      Home: list[0],
+      End: list[list.length - 1],
+      ArrowLeft: list[(list.indexOf(tab) + list.length - 1) % list.length],
+      ArrowRight: list[(list.indexOf(tab) + 1) % list.length],
     }[event.key];
     if (!destination) return;
     event.preventDefault();
@@ -803,7 +806,8 @@ cleanupConfirmButton.addEventListener('click', async () => {
     const result = await bridge.apiPost('messages/cleanup', { source: 'plugin', token, confirm: true });
     invalidatePreview();
     showMessage('draft-status', '归档消息已清理，请重新预览覆盖后再生成报告。');
-    showMessage('cleanup-status', `已永久删除 ${numberFormat.format(result.deleted)} 条插件归档消息。已生成报告保留。`);
+    showMessage('cleanup-status', `已永久删除 ${numberFormat.format(result.deleted)} 条插件归档消息及该群全部自动回复日志、反馈与问题记录。已生成报告保留。`);
+    clearAutoLogs();
     succeeded = true;
   } catch (error) {
     showMessage('cleanup-dialog-error', `清理未完成：${errorMessage(error)} 请取消并重新预览后再确认。`);
@@ -851,6 +855,421 @@ byId('cleanup-cancel').addEventListener('click', () => { if (!cleanupDeleting) c
 cleanupDialog.addEventListener('cancel', (event) => { if (cleanupDeleting) event.preventDefault(); });
 cleanupDialog.addEventListener('close', () => { cleanupPreview = null; cleanupConfirmButton.disabled = true; });
 
+const autoForm = byId('auto-form');
+const autoFields = byId('auto-fields');
+const liveDialog = byId('auto-live-dialog');
+const logForm = byId('auto-log-form');
+const logList = byId('auto-log-list');
+const replayForm = byId('auto-replay-form');
+const modes = { off: '关闭', observe: '观察模式', live: '自动发送' };
+const logModes = { ...modes, replay: '历史回放' };
+const logActions = { FILTER: '初筛', IGNORE: '忽略', WAIT: '等待', ASK: '追问', ANSWER: '回答', ERROR: '错误' };
+const logResults = {
+  filtered: '已过滤', ignored: '已忽略', waiting: '等待中', sent: '已发送', observed: '仅观察',
+  cancelled: '已取消', failed: '失败', limited: '已限流', processing: '处理中', interrupted: '已中断',
+};
+let autoReady = false;
+let autoLoading = false;
+let autoData = null;
+let logPage = 0;
+let logVersion = 0;
+let replayTimer;
+let replayBusy = false;
+
+function syncAutoPanel() {
+  clearTimeout(replayTimer);
+  if (!autoReady || byId('auto-panel').hidden) return;
+  if (!autoData) void loadAuto();
+  else if (!byId('auto-logs').hidden && !logPage) void fetchAutoLogs(1);
+  else if (!byId('auto-replay').hidden) void updateReplay();
+}
+
+async function loadAuto() {
+  if (autoLoading) return;
+  autoLoading = true;
+  byId('auto-load-error').hidden = true;
+  byId('auto-current').textContent = '正在加载自动回复配置…';
+  try {
+    renderAuto(await bridge.apiGet('auto'));
+    byId('auto-workspace').hidden = false;
+  } catch (error) {
+    byId('auto-current').textContent = '无法读取当前配置。';
+    byId('auto-load-message').textContent = errorMessage(error);
+    byId('auto-load-error').hidden = false;
+  } finally {
+    autoLoading = false;
+  }
+}
+
+function addOptions(select, labels) {
+  for (const [value, label] of Object.entries(labels)) select.add(new Option(label, value));
+}
+
+function setAutoField(field, value) {
+  const control = byId(`auto-field-${field.key}`);
+  if (field.type === 'groups') {
+    for (const box of control.querySelectorAll('input')) box.checked = value.includes(box.value);
+  } else if (typeof field.default === 'boolean') control.checked = value;
+  else control.value = value;
+}
+
+function updateAutoMode() {
+  const mode = autoForm.elements.mode.value;
+  const help = byId('auto-mode-help');
+  help.className = mode === 'live' ? 'notice advisory' : 'hint';
+  help.textContent = {
+    off: '不处理新的自动回复请求。',
+    observe: '调用模型并记录判断和回复，消耗模型配额，但不向群里发送。',
+    live: '保存后将使用模型配额，直接向所选群聊发送回复。',
+  }[mode];
+  for (const input of autoForm.querySelectorAll('select:not([name="mode"])')) input.required = mode !== 'off';
+}
+
+function autoEdited(event) {
+  if (!event || event.target.name === 'mode') updateAutoMode();
+  showMessage('auto-config-error');
+  showMessage('auto-config-status', '有未保存的修改。');
+}
+
+function resetAutoFields(fields) {
+  for (const field of fields) setAutoField(field, field.default);
+  autoEdited();
+  showMessage('auto-config-status', '表单已恢复默认值，尚未保存。');
+}
+
+function resetControl(fields, label, text) {
+  const button = node('button', 'button auto-default', text);
+  button.type = 'button';
+  button.setAttribute('aria-label', `${label}：${text}`);
+  button.addEventListener('click', () => resetAutoFields(fields));
+  return button;
+}
+
+function renderAutoField(field) {
+  const { key, label, type } = field;
+  const id = `auto-field-${key}`;
+  const wrapper = node('div', 'auto-field');
+  const heading = node('div', 'auto-field-heading');
+  const title = node(type === 'groups' ? 'span' : 'label', '', label);
+  heading.append(title, resetControl([field], label, '恢复默认'));
+  wrapper.append(heading);
+
+  if (type === 'groups') {
+    wrapper.classList.add('auto-wide');
+    title.id = `${id}-label`;
+    const group = node('div', 'group-options');
+    group.id = id;
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-labelledby', title.id);
+    for (const { key: value, label: name } of autoData.groups) {
+      const option = node('label', 'group-option');
+      const box = node('input');
+      box.type = 'checkbox';
+      box.name = key;
+      box.value = value;
+      option.append(box, node('span', '', name ? `${name}（${value}）` : value));
+      group.append(option);
+    }
+    wrapper.append(group);
+    if (!autoData.groups.length) wrapper.append(node('p', 'hint', '请在 AstrBot 插件配置中添加采集群并重载插件。'));
+    return wrapper;
+  }
+
+  const select = type === 'model' || type === 'mode';
+  const control = node(select ? 'select' : type === 'textarea' ? 'textarea' : 'input');
+  title.htmlFor = control.id = id;
+  control.name = key;
+  if (typeof field.default === 'boolean') {
+    control.type = 'checkbox';
+    title.prepend(control);
+    return wrapper;
+  }
+  wrapper.append(control);
+  if (type === 'model') {
+    control.add(new Option(autoData.models.length ? '请选择模型' : '没有可用模型', ''));
+    for (const model of autoData.models) control.add(new Option(model.label || model.id, model.id));
+    const saved = autoData.settings[key];
+    if (saved && !autoData.models.some(({ id }) => id === saved)) control.add(new Option(`${saved}（不可用）`, saved));
+  } else if (type === 'mode') {
+    addOptions(control, modes);
+    const help = node('p');
+    help.id = 'auto-mode-help';
+    control.setAttribute('aria-describedby', help.id);
+    wrapper.append(help);
+  } else if (type === 'textarea') {
+    wrapper.classList.add('auto-wide');
+    control.rows = 8;
+    control.required = Boolean(field.default);
+  } else if (typeof field.default === 'number') {
+    control.type = 'number';
+    control.required = true;
+    if (field.min != null) control.min = field.min;
+    if (field.max != null) control.max = field.max;
+    const range = [field.min != null ? `最小 ${field.min}` : '', field.max != null ? `最大 ${field.max}` : ''];
+    const help = node('p', 'hint', [`默认 ${field.default}`, ...range].filter(Boolean).join(' · '));
+    help.id = `${id}-range`;
+    control.setAttribute('aria-describedby', help.id);
+    wrapper.append(help);
+  }
+  return wrapper;
+}
+
+function renderAuto(data) {
+  const sections = new Map();
+  for (const field of data.fields) {
+    if (!sections.has(field.section)) sections.set(field.section, []);
+    sections.get(field.section).push(field);
+  }
+  const expanded = new Set(Array.from(autoFields.querySelectorAll('details[open]'), (item) => item.dataset.section));
+  const firstLoad = !autoData;
+  autoData = data;
+  autoFields.replaceChildren();
+  for (const [section, fields] of sections) {
+    const details = node('details', 'auto-section');
+    details.open = firstLoad ? fields.some(({ type }) => ['groups', 'mode', 'model'].includes(type)) : expanded.has(section);
+    details.dataset.section = section;
+    const summary = node('summary', '', section);
+    summary.append(node('span', 'hint', `${fields.length} 项`));
+    const grid = node('div', 'auto-grid');
+    for (const field of fields) grid.append(renderAutoField(field));
+    details.append(summary, grid, resetControl(fields, section, '本组恢复默认'));
+    autoFields.append(details);
+  }
+  for (const field of data.fields) setAutoField(field, data.settings[field.key] ?? field.default);
+  updateAutoMode();
+  showMessage('auto-config-status', firstLoad ? '' : '配置已保存。');
+  byId('auto-current').textContent = `当前模式：${modes[data.settings.mode]} · 已选择 ${data.settings.groups.length} 个群组`;
+  for (const [select, prompt] of [[byId('auto-log-group'), '全部群组'], [byId('auto-replay-group'), '请选择群组']]) {
+    const selected = select.value;
+    select.replaceChildren(new Option(prompt, ''));
+    for (const { key, label } of data.groups) select.add(new Option(label ? `${label}（${key}）` : key, key));
+    if (selected && data.groups.some(({ key }) => key === selected)) select.value = selected;
+  }
+  if (firstLoad) renderReplay(data.replay);
+}
+
+async function saveAuto(settings) {
+  autoFields.disabled = byId('auto-save').disabled = byId('auto-reset').disabled = true;
+  showMessage('auto-config-error');
+  showMessage('auto-config-status', '正在保存…');
+  try {
+    renderAuto(await bridge.apiPost('auto', settings));
+  } catch (error) {
+    showMessage('auto-config-error', `保存失败：${errorMessage(error)}`);
+    showMessage('auto-config-status', '修改尚未保存。');
+  } finally {
+    autoFields.disabled = byId('auto-save').disabled = byId('auto-reset').disabled = false;
+  }
+}
+
+byId('auto-retry').addEventListener('click', loadAuto);
+byId('auto-reset').addEventListener('click', () => resetAutoFields(autoData.fields));
+autoForm.addEventListener('input', autoEdited);
+autoForm.addEventListener('invalid', (event) => { event.target.closest('details').open = true; }, true);
+autoForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const settings = {};
+  for (const field of autoData.fields) {
+    const control = byId(`auto-field-${field.key}`);
+    if (field.type === 'groups') settings[field.key] = Array.from(control.querySelectorAll(':checked'), (box) => box.value);
+    else if (typeof field.default === 'boolean') settings[field.key] = control.checked;
+    else if (typeof field.default === 'number') settings[field.key] = control.valueAsNumber;
+    else settings[field.key] = control.value;
+  }
+  if (settings.mode !== 'off' && !settings.groups.length) {
+    showMessage('auto-config-error', '请至少选择一个自动回复群。');
+    const group = byId('auto-field-groups');
+    group.closest('details').open = true;
+    group.querySelector('input')?.focus();
+    return;
+  }
+  if (settings.mode !== 'live') {
+    void saveAuto(settings);
+    return;
+  }
+  byId('auto-live-groups').textContent = autoData.groups.filter(({ key }) => settings.groups.includes(key))
+    .map(({ key, label }) => label ? `${label}（${key}）` : key).join('、');
+  liveDialog.returnValue = '';
+  liveDialog.addEventListener('close', () => {
+    if (liveDialog.returnValue === 'live') void saveAuto(settings);
+  }, { once: true });
+  liveDialog.showModal();
+});
+
+for (const [name, labels] of Object.entries({ mode: logModes, action: logActions, result: logResults })) {
+  addOptions(logForm.elements[name], { '': '全部', ...labels });
+}
+
+function renderFeedback(log, badge) {
+  const form = node('form', 'manage-actions');
+  const label = node('label', 'field');
+  const select = node('select');
+  select.name = 'feedback';
+  select.add(new Option('未标记', ''));
+  for (const value of ['判断正确', '不应该回答', '应该回答但被忽略', '问题关联错误', '回答内容错误']) select.add(new Option(value, value));
+  select.value = log.feedback || '';
+  label.append(node('span', '', '人工反馈'), select);
+  const save = node('button', 'button secondary', '保存反馈');
+  const status = node('p', 'feedback');
+  status.setAttribute('role', 'status');
+  form.append(label, save, status);
+  select.addEventListener('change', () => { status.textContent = '反馈尚未保存。'; });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    save.disabled = select.disabled = true;
+    status.textContent = '正在保存…';
+    try {
+      await bridge.apiPost('auto/feedback', { id: log.id, feedback: select.value });
+      badge.textContent = select.value;
+      badge.hidden = !select.value;
+      status.textContent = '反馈已保存。';
+    } catch (error) {
+      status.textContent = `保存失败：${errorMessage(error)}`;
+    } finally {
+      save.disabled = select.disabled = false;
+    }
+  });
+  return form;
+}
+
+const detailLabels = {
+  reason: '判断理由', umo: '群会话', trigger: '触发方式', messages: '消息原文', context: '判断上下文',
+  judge: '判断', answer: '回答', reply: '回复', issue: '关联问题', issue_id: '问题编号',
+  before: '更新前', after: '更新后', usage: '模型用量', error: '错误信息', details: '处理详情',
+  routing: '轻量筛选与问题关联', calls: '模型请求、输出与耗时', additional: '同批其他问题',
+  reply_id: '回复消息 ID', target_id: '引用目标 ID',
+};
+
+function logDetails(log) {
+  const content = node('div', 'detail-section');
+  content.tabIndex = 0;
+  content.append(node('h3', '', `判断记录 #${log.id}`));
+  const entries = node('dl', 'auto-log-details');
+  for (const [key, value] of Object.entries(log)) {
+    if (['id', 'at', 'group', 'mode', 'action', 'result', 'feedback'].includes(key)) continue;
+    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    entries.append(node('dt', 'hint', detailLabels[key] ?? key), node('dd', 'report-text', text));
+  }
+  content.append(entries);
+  return content;
+}
+
+function renderAutoLog(log) {
+  const item = node('li');
+  const details = node('details', 'auto-log');
+  const summary = node('summary', '', `${logActions[log.action]} · ${logResults[log.result]}`);
+  const badge = node('span', 'badge', log.feedback);
+  badge.hidden = !log.feedback;
+  const meta = `${formatMoment(log.at * 1000, true)} · ${logModes[log.mode]} · ${log.group}`;
+  summary.append(badge, node('span', 'managed-meta', meta), node('span', 'managed-meta', log.reason));
+  details.append(summary);
+  details.addEventListener('toggle', () => {
+    details.append(logDetails(log), renderFeedback(log, badge));
+  }, { once: true });
+  item.append(details);
+  return item;
+}
+
+function clearAutoLogs() {
+  logVersion += 1;
+  logPage = 0;
+  logList.replaceChildren();
+  byId('auto-log-prev').disabled = byId('auto-log-next').disabled = true;
+  byId('auto-log-fields').disabled = byId('auto-log-query').disabled = false;
+  byId('auto-log-page').textContent = '尚未查询';
+  showMessage('auto-log-error');
+  showMessage('auto-log-status', '点击「查询日志」查看记录。');
+}
+
+function datePayload(form, errorId) {
+  const payload = Object.fromEntries(new FormData(form));
+  if (payload.start && payload.end && payload.end < payload.start) {
+    showMessage(errorId, '结束日期不能早于开始日期。');
+    form.elements.end.focus();
+    return null;
+  }
+  return payload;
+}
+
+async function fetchAutoLogs(page) {
+  if (byId('auto-log-query').disabled) return;
+  const filters = datePayload(logForm, 'auto-log-error');
+  if (!filters) return;
+  clearAutoLogs();
+  const version = logVersion;
+  byId('auto-log-fields').disabled = byId('auto-log-query').disabled = true;
+  showMessage('auto-log-status', '正在查询…');
+  try {
+    const { logs, more } = await bridge.apiPost('auto/logs', { ...filters, page });
+    if (version !== logVersion) return;
+    logPage = page;
+    logList.replaceChildren(...logs.map(renderAutoLog));
+    byId('auto-log-prev').disabled = page === 1;
+    byId('auto-log-next').disabled = !more;
+    byId('auto-log-page').textContent = `第 ${page} 页`;
+    showMessage('auto-log-status', logs.length ? `本页 ${logs.length} 条记录。` : '没有符合条件的判断记录。');
+  } catch (error) {
+    if (version !== logVersion) return;
+    showMessage('auto-log-status');
+    showMessage('auto-log-error', `查询失败：${errorMessage(error)}`);
+  } finally {
+    if (version === logVersion) byId('auto-log-fields').disabled = byId('auto-log-query').disabled = false;
+  }
+}
+
+logForm.addEventListener('input', clearAutoLogs);
+logForm.addEventListener('submit', (event) => { event.preventDefault(); void fetchAutoLogs(1); });
+byId('auto-log-prev').addEventListener('click', () => { void fetchAutoLogs(logPage - 1); });
+byId('auto-log-next').addEventListener('click', () => { void fetchAutoLogs(logPage + 1); });
+
+function renderReplay(replay) {
+  const running = Boolean(replay?.running);
+  byId('auto-replay-fields').disabled = running;
+  byId('auto-replay-start').hidden = running;
+  byId('auto-replay-stop').hidden = !running;
+  const status = replay ? `${running ? '正在回放' : '回放已结束'} · 已处理 ${numberFormat.format(replay.processed)} 条` : '暂无回放任务。';
+  showMessage('auto-replay-status', status);
+  showMessage('auto-replay-error', replay?.error);
+  if (running && !byId('auto-panel').hidden && !byId('auto-replay').hidden) {
+    replayTimer = setTimeout(() => { void updateReplay(); }, 3000);
+  }
+}
+
+async function updateReplay(payload) {
+  if (replayBusy) return;
+  clearTimeout(replayTimer);
+  replayBusy = true;
+  const fields = byId('auto-replay-fields');
+  const wasDisabled = fields.disabled;
+  if (payload) fields.disabled = true;
+  const buttons = replayForm.querySelectorAll('button:not(#auto-replay-logs)');
+  for (const button of buttons) button.disabled = true;
+  try {
+    const replay = payload ? await bridge.apiPost('auto/replay', payload) : (await bridge.apiGet('auto')).replay;
+    renderReplay(replay);
+  } catch (error) {
+    fields.disabled = wasDisabled;
+    showMessage('auto-replay-error', `回放请求失败：${errorMessage(error)} 请刷新状态。`);
+  } finally {
+    replayBusy = false;
+    for (const button of buttons) button.disabled = false;
+  }
+}
+
+replayForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const payload = datePayload(replayForm, 'auto-replay-error');
+  if (payload) void updateReplay(payload);
+});
+byId('auto-replay-stop').addEventListener('click', () => { void updateReplay({ stop: true }); });
+byId('auto-replay-refresh').addEventListener('click', () => { void updateReplay(); });
+byId('auto-replay-logs').addEventListener('click', () => {
+  clearAutoLogs();
+  logForm.reset();
+  logForm.elements.mode.value = 'replay';
+  selectTab(byId('tab-auto-logs'), true);
+});
+
 async function loadBootstrap() {
   const banner = byId('connection-error');
   const retry = byId('retry-bootstrap');
@@ -874,12 +1293,15 @@ byId('retry-bootstrap').addEventListener('click', () => { void loadBootstrap(); 
 try {
   if (!bridge) throw new Error('请从 AstrBot WebUI 的插件可视化视图打开此页面。');
   await bridge.ready();
+  autoReady = true;
+  syncAutoPanel();
   refreshButton.disabled = false;
   void loadBootstrap();
   void refreshReports();
 } catch (error) {
   byId('report-loading').hidden = true;
   byId('connection-message').textContent = `无法连接到 AstrBot：${errorMessage(error)}`;
+  byId('auto-current').textContent = '尚未连接到 AstrBot。';
   byId('retry-bootstrap').hidden = true;
   byId('connection-error').hidden = false;
 }

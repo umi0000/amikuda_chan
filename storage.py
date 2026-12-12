@@ -1,4 +1,4 @@
-"""SQLite storage for the plugin's message archive and reports."""
+"""SQLite storage for the plugin's message archive, reports and automatic replies."""
 
 import json
 import sqlite3
@@ -75,6 +75,47 @@ _SCHEMA = (
     )""",
     """CREATE UNIQUE INDEX IF NOT EXISTS reports_one_running
         ON reports(status) WHERE status = 'running'""",
+    """CREATE TABLE IF NOT EXISTS auto_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        config TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS auto_issues (
+        group_key TEXT NOT NULL,
+        issue_id TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        oldest_at INTEGER NOT NULL,
+        body TEXT NOT NULL,
+        PRIMARY KEY (group_key, issue_id)
+    ) WITHOUT ROWID""",
+    """CREATE INDEX IF NOT EXISTS auto_issues_oldest ON auto_issues(oldest_at)""",
+    """CREATE TABLE IF NOT EXISTS auto_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_key TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        oldest_at INTEGER NOT NULL,
+        mode TEXT NOT NULL,
+        action TEXT NOT NULL,
+        result TEXT NOT NULL,
+        body TEXT NOT NULL,
+        feedback TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE INDEX IF NOT EXISTS auto_logs_time ON auto_logs(at, id)""",
+    """CREATE INDEX IF NOT EXISTS auto_logs_group_time ON auto_logs(group_key, at, id)""",
+    """CREATE INDEX IF NOT EXISTS auto_logs_oldest ON auto_logs(oldest_at)""",
+    """CREATE TABLE IF NOT EXISTS auto_usage (
+        day TEXT NOT NULL,
+        group_key TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        used INTEGER NOT NULL,
+        PRIMARY KEY (day, group_key, kind)
+    ) WITHOUT ROWID""",
+    """CREATE TABLE IF NOT EXISTS auto_claims (
+        group_key TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (group_key, message_id)
+    ) WITHOUT ROWID""",
+    """CREATE INDEX IF NOT EXISTS auto_claims_time ON auto_claims(at)""",
 )
 _REPORT_COLUMNS = """id, status, start_at, end_at, created_at, message_count,
                      groups_json, provider_id, provider_label, source"""
@@ -107,27 +148,47 @@ def _report_dict(row: sqlite3.Row, *, detail: bool) -> dict:
     return result
 
 
-class Store:
-    def __init__(self, path: Path) -> None:
-        self._path = path
+class _Database:
+    def __init__(self, path: Path | str) -> None:
+        self._path = Path(path) if isinstance(path, str) else path
 
     @contextmanager
     def _transaction(
         self, *, write: bool = False, initialize: bool = False
     ) -> Iterator[sqlite3.Connection]:
+        if initialize:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self._path, timeout=15, isolation_level=None)) as db, db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys = ON")
             if initialize:
                 db.execute("PRAGMA journal_mode = WAL")
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            if initialize:
+                for statement in _SCHEMA:
+                    db.execute(statement)
             yield db
 
+    @staticmethod
+    def _effective_cutoff(db: sqlite3.Connection, now: int) -> int:
+        row = db.execute(
+            "SELECT MAX(cutoff_at, ? - retention_days * ?) FROM archive_settings WHERE id = 1",
+            (now, _SECONDS_PER_DAY),
+        ).fetchone()
+        # AutoStore may be initialized before collection has ever been enabled.
+        return row[0] if row else now
+
+    @staticmethod
+    def _expire_auto(db: sqlite3.Connection, cutoff: int) -> None:
+        # An issue update or a replay today may contain much older archived messages.
+        db.execute("DELETE FROM auto_issues WHERE oldest_at < ?", (cutoff,))
+        db.execute("DELETE FROM auto_logs WHERE oldest_at < ?", (cutoff,))
+        db.execute("DELETE FROM auto_claims WHERE at < ?", (cutoff,))
+
+
+class Store(_Database):
     def open(self, groups: dict[str, str], now: int, retention_days: int) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction(write=True, initialize=True) as db:
-            for statement in _SCHEMA:
-                db.execute(statement)
             if "source" not in {row["name"] for row in db.execute("PRAGMA table_info(reports)")}:
                 db.execute("ALTER TABLE reports ADD COLUMN source TEXT NOT NULL DEFAULT 'plugin'")
             db.execute(
@@ -179,13 +240,6 @@ class Store:
             (error,),
         )
 
-    @staticmethod
-    def _effective_cutoff(db: sqlite3.Connection, now: int) -> int:
-        return db.execute(
-            "SELECT MAX(cutoff_at, ? - retention_days * ?) FROM archive_settings WHERE id = 1",
-            (now, _SECONDS_PER_DAY),
-        ).fetchone()[0]
-
     def _expire(self, db: sqlite3.Connection, now: int) -> None:
         cutoff = self._effective_cutoff(db, now)
         # Widening retention cannot bring already-expired history back.
@@ -194,6 +248,7 @@ class Store:
             (cutoff, cutoff),
         )
         db.execute("DELETE FROM archive_messages WHERE at < ?", (cutoff,))
+        self._expire_auto(db, cutoff)
 
     def record(
         self, key: str, message_id: str, at: int, sender: str, text: str, reply_to: str | None
@@ -284,6 +339,10 @@ class Store:
             if left < right and db.execute(
                 "SELECT 1 FROM archive_groups WHERE key = ?", (key,),
             ).fetchone():
+                # Summaries, decisions and feedback can refer to messages outside
+                # their own timestamp. Drop this group's derived history together.
+                db.execute("DELETE FROM auto_logs WHERE group_key = ?", (key,))
+                db.execute("DELETE FROM auto_issues WHERE group_key = ?", (key,))
                 # Coalesce overlapping/adjacent ranges; retain no message IDs or content.
                 merged = db.execute(
                     """SELECT MIN(start_at), MAX(end_at) FROM archive_clear_ranges
