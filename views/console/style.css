@@ -361,7 +361,7 @@ dialog::backdrop { background: var(--shade); }
 .auto-log .detail-section { max-height: 52vh; overflow: auto; }
 .auto-log-details dt { overflow-wrap: anywhere; }
 .auto-log-details dd + dt { margin-top: 12px; }
-.live-card { overflow: hidden; }
+.live-card { width: min(calc(100vw - 64px), 1440px); margin-left: 50%; transform: translateX(-50%); overflow: hidden; }
 .live-header { background: var(--wash); }
 .live-tools { display: flex; align-items: center; gap: 12px; }
 .live-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8125rem; }
@@ -380,6 +380,7 @@ dialog::backdrop { background: var(--shade); }
 .live-failed .live-result, .live-limited .live-result { color: #ef9a9a; }
 .live-processing .live-result { color: #e0c981; }
 @media (max-width: 650px) {
+  .live-card { width: calc(100vw - 24px); }
   .live-line { grid-template-columns: 72px minmax(90px, .9fr) 58px 72px minmax(220px, 1.4fr) minmax(160px, 1fr); min-width: 760px; }
   .live-detail { padding-left: 82px; }
   .live-terminal { overflow-x: auto; }
