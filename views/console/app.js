@@ -1102,6 +1102,21 @@ function liveLine(log) {
     messageCell,
     node('span', 'live-reason', reason),
   );
+  const routing = Array.isArray(log.routing) ? log.routing : [];
+  const route = routing[0] || {};
+  const calls = Array.isArray(log.calls) ? log.calls.map(call => call.stage).filter(Boolean).join('+') : '';
+  const detail = node('div', 'live-detail');
+  const detailParts = [];
+  if (routing.length) {
+    detailParts.push(`轻量筛选分数 ${route.score ?? 0}`);
+    detailParts.push(`路径 ${route.path || 'unknown'}`);
+    detailParts.push(`问题关联 ${route.issue || '无'} / ${route.match ?? 0}`);
+    detailParts.push(`活跃度 ${route.activity ?? 0}`);
+  }
+  if (log.issue?.id) detailParts.push(`Issue ${log.issue.id}`);
+  if (calls) detailParts.push(`模型 ${calls}`);
+  detail.textContent = detailParts.length ? detailParts.join(' · ') : '无额外判断信息';
+  line.append(detail);
   return line;
 }
 

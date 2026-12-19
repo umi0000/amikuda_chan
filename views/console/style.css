@@ -369,6 +369,7 @@ dialog::backdrop { background: var(--shade); }
 .live-empty { padding: 22px 8px; color: #80919a; }
 .live-line { display: grid; grid-template-columns: 82px minmax(110px, .8fr) 72px 90px minmax(220px, 1.4fr) minmax(160px, 1fr); gap: 10px; padding: 3px 0; white-space: nowrap; }
 .live-line:hover { background: rgb(255 255 255 / 6%); }
+.live-detail { grid-column: 1 / -1; padding: 0 0 3px 92px; color: #8297a2; font-size: .72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-time { color: #8297a2; }
 .live-group { color: #87c7e8; overflow: hidden; text-overflow: ellipsis; }
 .live-action { color: #d8c27a; }
@@ -380,6 +381,7 @@ dialog::backdrop { background: var(--shade); }
 .live-processing .live-result { color: #e0c981; }
 @media (max-width: 650px) {
   .live-line { grid-template-columns: 72px minmax(90px, .9fr) 58px 72px minmax(220px, 1.4fr) minmax(160px, 1fr); min-width: 760px; }
+  .live-detail { padding-left: 82px; }
   .live-terminal { overflow-x: auto; }
 }
 .auto-log .manage-actions { margin-block: 12px; align-items: flex-end; }
