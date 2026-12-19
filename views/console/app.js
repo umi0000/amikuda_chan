@@ -1036,7 +1036,10 @@ function renderAutoField(field) {
 function renderIssue(issue) {
   const item = node('li', 'issue-item');
   const details = node('details', 'issue-details');
-  const heading = node('summary', '', `${issue.summary || '未命名问题'} · ${issueStatuses[issue.status] || issue.status}`);
+  details.open = true;
+  const fallback = Array.isArray(issue.facts) && issue.facts.length ? issue.facts.slice(0, 2).join('；') : '尚未提取问题标题';
+  const title = issue.title || issue.summary || fallback;
+  const heading = node('summary', '', `${title} · ${issueStatuses[issue.status] || issue.status}`);
   const meta = node('div', 'issue-meta', `${groupDisplay({ key: issue.group, label: issue.group_label })} · Issue ${issue.id} · 更新时间 ${new Date(issue.at * 1000).toLocaleString('zh-CN', { hour12: false })}`);
   const body = node('div', 'issue-body');
   const appendField = (label, value) => {
@@ -1044,9 +1047,15 @@ function renderIssue(issue) {
     row.append(node('strong', '', label), node('span', '', Array.isArray(value) ? value.join('、') || '无' : String(value ?? '无')));
     body.append(row);
   };
+  appendField('标题', title);
+  appendField('提问者', issue.owner);
   appendField('参与者', issue.participants);
+  appendField('活跃度', `${issue.activity ?? 0} / 100`);
+  appendField('关联消息数', issue.message_count ?? issue.messages?.length ?? 0);
   appendField('处理者', issue.handler);
   appendField('等待状态', issue.waiting ? `等待：${issue.waiting_for || '未指定'}` : '否');
+  appendField('最近机器人回复', issue.last_sent ? new Date(issue.last_sent * 1000).toLocaleString('zh-CN', { hour12: false }) : '无');
+  appendField('最后活动', issue.at ? new Date(issue.at * 1000).toLocaleString('zh-CN', { hour12: false }) : '无');
   appendField('事实', issue.facts);
   appendField('已尝试', issue.attempts);
   appendField('关键词', issue.keywords);
@@ -1054,7 +1063,9 @@ function renderIssue(issue) {
   messages.append(node('h3', '', `关联消息（${issue.messages?.length || 0}）`));
   for (const message of issue.messages || []) {
     const row = node('div', 'issue-message');
-    row.append(node('span', 'issue-message-time', new Date(message.at * 1000).toLocaleTimeString('zh-CN', { hour12: false })), node('span', 'issue-message-sender', message.sender || '未知'), node('span', '', message.text || '[非文本消息]'));
+    const role = message.bot ? '机器人' : (message.sender || '未知');
+    const identity = `${role}${message.id ? ` · ${message.id}` : ''}${message.reply_to ? ` · 引用 ${message.reply_to}` : ''}`;
+    row.append(node('span', 'issue-message-time', new Date(message.at * 1000).toLocaleTimeString('zh-CN', { hour12: false })), node('span', 'issue-message-sender', identity), node('span', '', message.text || '[非文本消息]'));
     messages.append(row);
   }
   details.append(meta, body, messages);

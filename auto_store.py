@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from .auto_route import activity
 from collections.abc import Iterator
 from datetime import datetime
 
@@ -82,6 +83,8 @@ class AutoStore(_Database):
             issue = json.loads(row["body"])
             issue["group"] = row["group_key"]
             issue["group_label"] = groups[row["group_key"]]
+            issue["activity"] = activity(issue, now, cfg)
+            issue["message_count"] = len(issue.get("messages", []))
             result.append(issue)
         return result
 

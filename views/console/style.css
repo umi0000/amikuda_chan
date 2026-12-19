@@ -352,14 +352,14 @@ dialog::backdrop { background: var(--shade); }
 .issue-field span { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .issue-messages { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .issue-messages h3 { margin-bottom: 8px; }
-.issue-message { display: grid; grid-template-columns: 72px 110px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: .8125rem; }
+.issue-message { display: grid; grid-template-columns: 72px minmax(180px, .55fr) minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: .8125rem; }
 .issue-message + .issue-message { border-top: 1px solid var(--line); }
 .issue-message-time, .issue-message-sender { color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 650px) {
   .issue-filters { grid-template-columns: 1fr; padding-inline: 16px; }
   .issue-list { padding-inline: 16px; }
   .issue-body { grid-template-columns: 1fr; }
-  .issue-message { grid-template-columns: 64px 90px minmax(240px, 1fr); min-width: 500px; }
+  .issue-message { grid-template-columns: 64px 160px minmax(240px, 1fr); min-width: 560px; }
   .issue-messages { overflow-x: auto; }
 }
 .auto-section { border-block-end: 1px solid var(--line); }
