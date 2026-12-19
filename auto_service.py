@@ -86,6 +86,8 @@ class AutoService:
             }
         if action == 'logs':
             return await asyncio.to_thread(self.store.logs, data, groups)
+        if action == 'live':
+            return await asyncio.to_thread(self.store.live_logs, data.get('after', 0), groups)
         if action == 'feedback':
             feedback = data.get('feedback')
             if not isinstance(feedback, str) or len(feedback) > 100 or not await asyncio.to_thread(
