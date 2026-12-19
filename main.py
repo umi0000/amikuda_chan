@@ -80,7 +80,10 @@ class AmikudaChan(Star):
     async def initialize(self) -> None:
         path = StarTools.get_data_dir(PLUGIN_NAME)
         path.mkdir(parents=True, exist_ok=True)
-        await self._refresh_names()
+        try:
+            await asyncio.wait_for(self._refresh_names(), timeout=3)
+        except (asyncio.TimeoutError, Exception) as exc:
+            logger.warning(f"{PLUGIN_NAME}: 群聊名称读取失败，使用群号回退 ({type(exc).__name__})")
         self._store = Store(path / "reports.sqlite3")
         await asyncio.to_thread(self._store.open, self._groups, int(time.time()), self._retention)
         self._auto = AutoService(self, path / "reports.sqlite3")
