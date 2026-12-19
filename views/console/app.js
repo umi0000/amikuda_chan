@@ -1084,8 +1084,24 @@ function liveLine(log) {
   const line = node('div', `live-line live-${log.result || 'unknown'}`);
   const stamp = new Date(log.at * 1000).toLocaleTimeString('zh-CN', { hour12: false });
   const group = groupDisplay(autoData.groups.find(g => g.key === log.group) || { key: log.group });
-  const message = String(log.reason || liveResult[log.result] || '').replace(/\s+/g, ' ').trim();
-  line.append(node('span', 'live-time', stamp), node('span', 'live-group', group), node('span', 'live-action', liveLabels[log.action] || log.action || 'LOG'), node('span', 'live-result', liveResult[log.result] || log.result || ''), node('span', 'live-reason', message));
+  const reason = String(log.reason || liveResult[log.result] || '').replace(/\s+/g, ' ').trim();
+  const messages = Array.isArray(log.messages) ? log.messages : [];
+  const messageText = messages.map((item, index) => {
+    const sender = item.sender ? `${item.sender}: ` : '';
+    const text = String(item.text || '[非文本消息]').replace(/\s+/g, ' ').trim();
+    return `${messages.length > 1 ? `${index + 1}. ` : ''}${sender}${text}`;
+  }).join('  |  ');
+  const message = messageText || '无对应消息正文';
+  const messageCell = node('span', 'live-message', message);
+  messageCell.title = message;
+  line.append(
+    node('span', 'live-time', stamp),
+    node('span', 'live-group', group),
+    node('span', 'live-action', liveLabels[log.action] || log.action || 'LOG'),
+    node('span', 'live-result', liveResult[log.result] || log.result || ''),
+    messageCell,
+    node('span', 'live-reason', reason),
+  );
   return line;
 }
 
