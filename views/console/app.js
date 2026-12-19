@@ -907,6 +907,7 @@ async function loadAuto() {
   try {
     renderAuto(await bridge.apiGet('auto'));
     byId('auto-workspace').hidden = false;
+    syncAutoPanel();
   } catch (error) {
     byId('auto-current').textContent = '无法读取当前配置。';
     byId('auto-load-message').textContent = errorMessage(error);
