@@ -142,13 +142,16 @@ class AutoStore(_Database):
         if not groups:
             return {"logs": [], "next": after}
         placeholders = ",".join("?" for _ in groups)
+        order = "DESC" if after == 0 else "ASC"
         with self._transaction() as db:
             rows = db.execute(
                 f"""SELECT id, result, body, feedback FROM auto_logs
                     WHERE id > ? AND group_key IN ({placeholders})
-                    ORDER BY id ASC LIMIT ?""",
+                    ORDER BY id {order} LIMIT ?""",
                 (after, *groups.keys(), min(max(limit, 1), 500)),
             ).fetchall()
+        if after == 0:
+            rows = list(reversed(rows))
         logs = []
         cursor = after
         for row in rows:

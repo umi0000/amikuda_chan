@@ -1149,12 +1149,17 @@ function startLiveLogs() {
   if (!livePrimed) {
     livePrimed = true;
     liveTerminal.querySelectorAll('.live-line').forEach(line => line.remove());
-    liveEmpty.hidden = false;
-    // Prime the cursor without dumping historical records into the terminal.
+    liveEmpty.hidden = true;
+    // Load the latest records, then continue from the returned cursor.
     bridge.apiPost('auto/live', { after: 0 }).then((data) => {
-      liveCursor = data.next || liveCursor;
+      for (const log of data.logs || []) {
+        liveCursor = Math.max(liveCursor, log.id);
+        liveTerminal.append(liveLine(log));
+      }
+      liveEmpty.hidden = Boolean(data.logs?.length);
+      if (byId('auto-live-follow').checked && data.logs?.length) liveTerminal.scrollTop = liveTerminal.scrollHeight;
       pollLiveLogs();
-    }).catch(() => { pollLiveLogs(); });
+    }).catch(() => { liveEmpty.hidden = false; pollLiveLogs(); });
     return;
   }
   pollLiveLogs();

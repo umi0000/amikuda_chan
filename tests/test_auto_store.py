@@ -88,6 +88,12 @@ class AutoStoreTests(unittest.TestCase):
         self.assertTrue(reopened.feedback(finished, "", self.groups))
         self.assertEqual(reopened.logs({"result": "observed"}, self.groups)["logs"][0]["feedback"], "")
 
+    def test_live_logs_starts_from_latest_persisted_records(self):
+        ids = [self.store.log(self.entry(at=self.base + index)) for index in range(205)]
+        result = self.store.live_logs(0, self.groups)
+        self.assertEqual([item["id"] for item in result["logs"]], ids[-200:])
+        self.assertEqual(result["next"], ids[-1])
+
     def test_scope_and_beijing_filters_apply_before_pagination_with_tied_timestamps(self):
         ids = [self.store.log(self.entry()) for _ in range(20)]
         ids.append(self.store.log(self.entry(at=self.base + _DAY - 1)))

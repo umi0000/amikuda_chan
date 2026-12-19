@@ -176,8 +176,8 @@
             </form>
           </section>
           <section id="auto-live" role="tabpanel" aria-labelledby="tab-auto-live" tabindex="0" class="card live-card" hidden>
-            <header class="card-header live-header"><div><h2>实时判断终端</h2><p>仅显示插件运行期间的新判断记录；不会回放历史日志。</p></div><div class="live-tools"><label class="live-toggle"><input type="checkbox" id="auto-live-follow" checked>自动滚动</label><button type="button" id="auto-live-clear" class="button secondary">清屏</button></div></header>
-            <div class="live-terminal" id="auto-live-terminal" role="log" aria-live="polite" aria-label="实时判断日志"><div class="live-empty" id="auto-live-empty">等待新的群消息判断…</div></div>
+            <header class="card-header live-header"><div><h2>实时判断终端</h2><p>显示最近的判断记录，并持续接收新的判断结果。</p></div><div class="live-tools"><label class="live-toggle"><input type="checkbox" id="auto-live-follow" checked>自动滚动</label><button type="button" id="auto-live-clear" class="button secondary">清屏</button></div></header>
+            <div class="live-terminal" id="auto-live-terminal" role="log" aria-live="polite" aria-label="实时判断日志"><div class="live-empty" id="auto-live-empty">暂无判断记录，等待新的群消息判断…</div></div>
           </section>
           <section id="auto-issues" role="tabpanel" aria-labelledby="tab-auto-issues" tabindex="0" class="card" hidden>
             <header class="card-header"><div><h2>问题列表</h2><p>只显示机器人已经确认并持续跟踪的问题；展开问题可查看状态、活跃度、处理信息和相关消息。</p></div><button type="button" id="auto-issue-refresh" class="button secondary">刷新问题</button></header>
