@@ -90,7 +90,7 @@ class AmikudaChan(Star):
         await self._auto.open()
         self._heartbeat_task = asyncio.create_task(self._heartbeat())
         routes: tuple[tuple[str, str, Callable], ...] = (
-            ("bootstrap", "GET", self.bootstrap),
+            ("auto", "GET", self._auto_api("get")),
             ("auto/issues", "GET", self._auto_api("issues")),
             ("auto", "POST", self._auto_api("save")),
             ("auto/logs", "POST", self._auto_api("logs")),
