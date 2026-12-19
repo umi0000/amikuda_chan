@@ -80,10 +80,12 @@ class AutoService:
         if not isinstance(data, dict):
             raise ValueError('请求参数无效。')
         groups = self.plugin._groups
+        if action == 'issues':
+            return {
+                'issues': await asyncio.to_thread(self.store.issues, groups, self.cfg, int(time.time())),
+            }
         if action == 'logs':
             return await asyncio.to_thread(self.store.logs, data, groups)
-        if action == 'live':
-            return await asyncio.to_thread(self.store.live_logs, data.get('after', 0), groups)
         if action == 'feedback':
             feedback = data.get('feedback')
             if not isinstance(feedback, str) or len(feedback) > 100 or not await asyncio.to_thread(

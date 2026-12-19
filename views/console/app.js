@@ -43,7 +43,7 @@ const cleanupBefore = byId('cleanup-before');
 const cleanupStart = byId('cleanup-start');
 const cleanupEnd = byId('cleanup-end');
 const tabs = [homeTab, manageTab, byId('tab-auto'), settingsTab];
-const autoTabs = [byId('tab-auto-config'), byId('tab-auto-logs'), byId('tab-auto-live'), byId('tab-auto-replay')];
+const autoTabs = [byId('tab-auto-config'), byId('tab-auto-issues'), byId('tab-auto-live'), byId('tab-auto-replay')];
 
 const statusLabels = { running: '生成中', completed: '已完成', failed: '生成失败' };
 function coverageExplanation(source) {
@@ -815,7 +815,8 @@ cleanupConfirmButton.addEventListener('click', async () => {
     invalidatePreview();
     showMessage('draft-status', '归档消息已清理，请重新预览覆盖后再生成报告。');
     showMessage('cleanup-status', `已永久删除 ${numberFormat.format(result.deleted)} 条插件归档消息及该群全部自动回复日志、反馈与问题记录。已生成报告保留。`);
-    clearAutoLogs();
+    issues = [];
+    issueList.replaceChildren();
     succeeded = true;
   } catch (error) {
     showMessage('cleanup-dialog-error', `清理未完成：${errorMessage(error)} 请取消并重新预览后再确认。`);
@@ -866,26 +867,25 @@ cleanupDialog.addEventListener('close', () => { cleanupPreview = null; cleanupCo
 const autoForm = byId('auto-form');
 const autoFields = byId('auto-fields');
 const liveDialog = byId('auto-live-dialog');
-const logForm = byId('auto-log-form');
-const logList = byId('auto-log-list');
 const replayForm = byId('auto-replay-form');
 const liveTerminal = byId('auto-live-terminal');
 const liveEmpty = byId('auto-live-empty');
+const issueList = byId('auto-issue-list');
+const issueGroup = byId('auto-issue-group');
+const issueStatus = byId('auto-issue-status');
 let liveCursor = 0;
 let liveTimer;
 let livePrimed = false;
 const modes = { off: '关闭', observe: '观察模式', live: '自动发送' };
-const logModes = { ...modes, replay: '历史回放' };
-const logActions = { FILTER: '初筛', IGNORE: '忽略', WAIT: '等待', ASK: '追问', ANSWER: '回答', ERROR: '错误' };
-const logResults = {
-  filtered: '已过滤', ignored: '已忽略', waiting: '等待中', sent: '已发送', observed: '仅观察',
-  cancelled: '已取消', failed: '失败', limited: '已限流', processing: '处理中', interrupted: '已中断',
+const issueStatuses = {
+  OPEN: '待处理', NEED_INFO: '待补充信息', WAIT_FEEDBACK: '等待反馈', RESOLVED: '已解决', EXPIRED: '已过期',
 };
+const issueHandlers = { NONE: '未分配', HUMAN: '人工处理', BOT: '机器人处理', SHARED: '共同处理' };
 let autoReady = false;
 let autoLoading = false;
 let autoData = null;
-let logPage = 0;
-let logVersion = 0;
+let issues = [];
+let issuesLoading = false;
 let replayTimer;
 let replayBusy = false;
 
@@ -894,7 +894,7 @@ function syncAutoPanel() {
   clearTimeout(liveTimer);
   if (!autoReady || byId('auto-panel').hidden) return;
   if (!autoData) void loadAuto();
-  else if (!byId('auto-logs').hidden && !logPage) void fetchAutoLogs(1);
+  else if (!byId('auto-issues').hidden) void fetchIssues();
   else if (!byId('auto-replay').hidden) void updateReplay();
   else if (!byId('auto-live').hidden) startLiveLogs();
 }
@@ -1054,12 +1054,15 @@ function renderAuto(data) {
   updateAutoMode();
   showMessage('auto-config-status', firstLoad ? '' : '配置已保存。');
   byId('auto-current').textContent = `当前模式：${modes[data.settings.mode]} · 已选择 ${data.settings.groups.length} 个群组`;
-  for (const [select, prompt] of [[byId('auto-log-group'), '全部群组'], [byId('auto-replay-group'), '请选择群组']]) {
+  for (const [select, prompt] of [[issueGroup, '全部群组'], [byId('auto-replay-group'), '请选择群组']]) {
     const selected = select.value;
     select.replaceChildren(new Option(prompt, ''));
     for (const group of data.groups) select.add(new Option(groupDisplay(group), group.key));
     if (selected && data.groups.some(({ key }) => key === selected)) select.value = selected;
   }
+  issueStatus.replaceChildren(new Option('全部状态', ''));
+  for (const [value, label] of Object.entries(issueStatuses)) issueStatus.add(new Option(label, value));
+  if (!byId('auto-issues').hidden) void fetchIssues();
   if (firstLoad) renderReplay(data.replay);
 }
 
@@ -1197,131 +1200,92 @@ autoForm.addEventListener('submit', (event) => {
   liveDialog.showModal();
 });
 
-for (const [name, labels] of Object.entries({ mode: logModes, action: logActions, result: logResults })) {
-  addOptions(logForm.elements[name], { '': '全部', ...labels });
+function issueField(label, value) {
+  const field = node('div');
+  field.append(node('dt', '', label), node('dd', '', value || '无'));
+  return field;
 }
 
-function renderFeedback(log, badge) {
-  const form = node('form', 'manage-actions');
-  const label = node('label', 'field');
-  const select = node('select');
-  select.name = 'feedback';
-  select.add(new Option('未标记', ''));
-  for (const value of ['判断正确', '不应该回答', '应该回答但被忽略', '问题关联错误', '回答内容错误']) select.add(new Option(value, value));
-  select.value = log.feedback || '';
-  label.append(node('span', '', '人工反馈'), select);
-  const save = node('button', 'button secondary', '保存反馈');
-  const status = node('p', 'feedback');
-  status.setAttribute('role', 'status');
-  form.append(label, save, status);
-  select.addEventListener('change', () => { status.textContent = '反馈尚未保存。'; });
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    save.disabled = select.disabled = true;
-    status.textContent = '正在保存…';
-    try {
-      await bridge.apiPost('auto/feedback', { id: log.id, feedback: select.value });
-      badge.textContent = select.value;
-      badge.hidden = !select.value;
-      status.textContent = '反馈已保存。';
-    } catch (error) {
-      status.textContent = `保存失败：${errorMessage(error)}`;
-    } finally {
-      save.disabled = select.disabled = false;
-    }
-  });
-  return form;
-}
+function renderIssue(issue) {
+  const item = node('li', 'issue-item');
+  const details = node('details', 'issue-card');
+  const summary = node('summary', 'issue-summary');
+  const title = node('span', 'issue-title', issue.summary || '未命名问题');
+  const status = node('span', 'badge', issueStatuses[issue.status] || issue.status || '未知状态');
+  const active = node('span', `badge ${issue.activity ? 'active' : ''}`, `活跃度 ${issue.activity ?? 0}%`);
+  const meta = node('span', 'managed-meta', `问题 ID：${issue.id} · ${groupDisplay({ key: issue.group, label: issue.group_label })} · ${issue.message_count} 条消息`);
+  summary.append(title, status, active, meta);
 
-const detailLabels = {
-  reason: '判断理由', umo: '群会话', trigger: '触发方式', messages: '消息原文', context: '判断上下文',
-  judge: '判断', answer: '回答', reply: '回复', issue: '关联问题', issue_id: '问题编号',
-  before: '更新前', after: '更新后', usage: '模型用量', error: '错误信息', details: '处理详情',
-  routing: '轻量筛选与问题关联', calls: '模型请求、输出与耗时', additional: '同批其他问题',
-  reply_id: '回复消息 ID', target_id: '引用目标 ID',
-};
+  const content = node('div', 'issue-content');
+  const fields = node('dl', 'detail-meta');
+  fields.append(
+    issueField('状态', issueStatuses[issue.status] || issue.status),
+    issueField('处理者', issueHandlers[issue.handler] || issue.handler),
+    issueField('等待内容', issue.waiting_for),
+    issueField('参与者', (issue.participants || []).join('、')),
+    issueField('关键词', (issue.keywords || []).join('、')),
+    issueField('事实', (issue.facts || []).join('；')),
+    issueField('已尝试办法', (issue.attempts || []).join('；')),
+    issueField('首次相关消息', formatMoment(issue.oldest_at * 1000, true)),
+    issueField('最近相关消息', formatMoment(issue.latest_at * 1000, true)),
+    issueField('最近机器人回复', issue.last_sent ? formatMoment(issue.last_sent * 1000, true) : '暂无'),
+  );
+  content.append(fields);
 
-function logDetails(log) {
-  const content = node('div', 'detail-section');
-  content.tabIndex = 0;
-  content.append(node('h3', '', `判断记录 #${log.id}`));
-  const entries = node('dl', 'auto-log-details');
-  for (const [key, value] of Object.entries(log)) {
-    if (['id', 'at', 'group', 'mode', 'action', 'result', 'feedback'].includes(key)) continue;
-    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-    entries.append(node('dt', 'hint', detailLabels[key] ?? key), node('dd', 'report-text', text));
+  const messages = node('section', 'issue-message-section');
+  messages.append(node('h3', '', `相关消息（${issue.message_count} 条）`));
+  const list = node('ol', 'issue-messages');
+  for (const message of issue.messages || []) {
+    const row = node('li', 'issue-message');
+    const heading = node('div', 'issue-message-heading');
+    heading.append(
+      node('strong', '', message.bot ? '机器人' : message.sender || '未知发送者'),
+      node('time', 'managed-time', formatMoment(message.at * 1000, true)),
+      node('span', 'managed-meta', `消息 ID：${message.id}`),
+    );
+    const text = node('p', 'managed-text', message.text || (message.image ? '[图片]' : '[无文本]'));
+    row.append(heading, text);
+    if (message.reply_to) row.append(node('p', 'managed-reply', `回复引用：${message.reply_to}`));
+    list.append(row);
   }
-  content.append(entries);
-  return content;
-}
-
-function renderAutoLog(log) {
-  const item = node('li');
-  const details = node('details', 'auto-log');
-  const summary = node('summary', '', `${logActions[log.action]} · ${logResults[log.result]}`);
-  const badge = node('span', 'badge', log.feedback);
-  badge.hidden = !log.feedback;
-  const meta = `${formatMoment(log.at * 1000, true)} · ${logModes[log.mode]} · ${groupDisplay(autoData.groups.find(g => g.key === log.group) || { key: log.group })}`;
-  summary.append(badge, node('span', 'managed-meta', meta), node('span', 'managed-meta', log.reason));
-  details.append(summary);
-  details.addEventListener('toggle', () => {
-    details.append(logDetails(log), renderFeedback(log, badge));
-  }, { once: true });
+  messages.append(list);
+  content.append(messages);
+  details.append(summary, content);
   item.append(details);
   return item;
 }
 
-function clearAutoLogs() {
-  logVersion += 1;
-  logPage = 0;
-  logList.replaceChildren();
-  byId('auto-log-prev').disabled = byId('auto-log-next').disabled = true;
-  byId('auto-log-fields').disabled = byId('auto-log-query').disabled = false;
-  byId('auto-log-page').textContent = '尚未查询';
-  showMessage('auto-log-error');
-  showMessage('auto-log-status', '点击「查询日志」查看记录。');
+function renderIssues() {
+  const group = issueGroup.value;
+  const status = issueStatus.value;
+  const visible = issues.filter((issue) => (!group || issue.group === group) && (!status || issue.status === status));
+  issueList.replaceChildren(...visible.map(renderIssue));
+  showMessage('auto-issue-status-message', visible.length
+    ? `显示 ${numberFormat.format(visible.length)} 个问题。`
+    : '没有符合筛选条件的问题。');
 }
 
-function datePayload(form, errorId) {
-  const payload = Object.fromEntries(new FormData(form));
-  if (payload.start && payload.end && payload.end < payload.start) {
-    showMessage(errorId, '结束日期不能早于开始日期。');
-    form.elements.end.focus();
-    return null;
-  }
-  return payload;
-}
-
-async function fetchAutoLogs(page) {
-  if (byId('auto-log-query').disabled) return;
-  const filters = datePayload(logForm, 'auto-log-error');
-  if (!filters) return;
-  clearAutoLogs();
-  const version = logVersion;
-  byId('auto-log-fields').disabled = byId('auto-log-query').disabled = true;
-  showMessage('auto-log-status', '正在查询…');
+async function fetchIssues() {
+  if (issuesLoading || !autoData) return;
+  issuesLoading = true;
+  showMessage('auto-issue-error');
+  showMessage('auto-issue-status-message', '正在加载问题列表…');
   try {
-    const { logs, more } = await bridge.apiPost('auto/logs', { ...filters, page });
-    if (version !== logVersion) return;
-    logPage = page;
-    logList.replaceChildren(...logs.map(renderAutoLog));
-    byId('auto-log-prev').disabled = page === 1;
-    byId('auto-log-next').disabled = !more;
-    byId('auto-log-page').textContent = `第 ${page} 页`;
-    showMessage('auto-log-status', logs.length ? `本页 ${logs.length} 条记录。` : '没有符合条件的判断记录。');
+    const result = await bridge.apiGet('auto/issues');
+    issues = Array.isArray(result.issues) ? result.issues : [];
+    renderIssues();
   } catch (error) {
-    if (version !== logVersion) return;
-    showMessage('auto-log-status');
-    showMessage('auto-log-error', `查询失败：${errorMessage(error)}`);
+    showMessage('auto-issue-error', `问题列表加载失败：${errorMessage(error)}`);
+    showMessage('auto-issue-status-message');
   } finally {
-    if (version === logVersion) byId('auto-log-fields').disabled = byId('auto-log-query').disabled = false;
+    issuesLoading = false;
   }
 }
 
-logForm.addEventListener('input', clearAutoLogs);
-logForm.addEventListener('submit', (event) => { event.preventDefault(); void fetchAutoLogs(1); });
-byId('auto-log-prev').addEventListener('click', () => { void fetchAutoLogs(logPage - 1); });
-byId('auto-log-next').addEventListener('click', () => { void fetchAutoLogs(logPage + 1); });
+issueGroup.addEventListener('change', renderIssues);
+issueStatus.addEventListener('change', renderIssues);
+byId('auto-issue-refresh').addEventListener('click', () => { void fetchIssues(); });
+
 
 function renderReplay(replay) {
   const running = Boolean(replay?.running);
@@ -1365,10 +1329,8 @@ replayForm.addEventListener('submit', (event) => {
 byId('auto-replay-stop').addEventListener('click', () => { void updateReplay({ stop: true }); });
 byId('auto-replay-refresh').addEventListener('click', () => { void updateReplay(); });
 byId('auto-replay-logs').addEventListener('click', () => {
-  clearAutoLogs();
-  logForm.reset();
-  logForm.elements.mode.value = 'replay';
-  selectTab(byId('tab-auto-logs'), true);
+  selectTab(byId('tab-auto-issues'), true);
+  void fetchIssues();
 });
 
 async function loadBootstrap() {

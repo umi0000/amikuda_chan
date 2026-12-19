@@ -88,7 +88,7 @@ class AmikudaChan(Star):
         self._heartbeat_task = asyncio.create_task(self._heartbeat())
         routes: tuple[tuple[str, str, Callable], ...] = (
             ("bootstrap", "GET", self.bootstrap),
-            ("auto", "GET", self._auto_api("get")),
+            ("auto/issues", "GET", self._auto_api("issues")),
             ("auto", "POST", self._auto_api("save")),
             ("auto/logs", "POST", self._auto_api("logs")),
             ("auto/live", "POST", self._auto_api("live")),
@@ -112,7 +112,7 @@ class AmikudaChan(Star):
             if self._closing:
                 return error_response("插件正在重载。", status_code=503)
             try:
-                data = {} if action == "get" else await request.json(default={})
+                data = {} if action in ("get", "issues") else await request.json(default={})
                 if action == "get" and any(k == v for k, v in self._groups.items()):
                     await self._refresh_names(lookup=True)
                 return json_response(await self._auto.api(action, data))

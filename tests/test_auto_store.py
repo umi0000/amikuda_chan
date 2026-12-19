@@ -13,8 +13,10 @@ _PACKAGE = "_amikuda_auto_store_tests"
 _package = types.ModuleType(_PACKAGE)
 _package.__path__ = [str(Path(__file__).resolve().parents[1])]
 sys.modules[_PACKAGE] = _package
-AutoStore = importlib.import_module(f"{_PACKAGE}.auto_store").AutoStore
+_module = importlib.import_module(f"{_PACKAGE}.auto_store")
+AutoStore = _module.AutoStore
 Store = importlib.import_module(f"{_PACKAGE}.storage").Store
+FIELDS = importlib.import_module(f"{_PACKAGE}.auto_config").FIELDS
 
 _DAY = 86400
 _GROUP = "qq:1001"
@@ -37,6 +39,28 @@ class AutoStoreTests(unittest.TestCase):
     def entry(self, **overrides):
         return {"at": self.base, "group": _GROUP, "mode": "observe", "action": "ANSWER",
                 "result": "observed", "reason": "认证失败", **overrides}
+
+    def test_issue_listing_includes_scope_activity_and_related_messages(self):
+        issue = {
+            "id": "issue-1", "at": self.base, "owner": "甲", "status": "NEED_INFO",
+            "handler": "BOT", "waiting": True, "waiting_for": "设备型号",
+            "participants": ["甲", "乙"], "keywords": ["认证"], "facts": ["认证失败"],
+            "attempts": ["重启客户端"], "last_sent": self.base + 2,
+            "summary": "认证失败", "messages": [
+                {"id": "m1", "at": self.base, "sender": "甲", "text": "认证失败",
+                 "reply_to": None, "mention": False, "image": False, "bot": False},
+                {"id": "m2", "at": self.base + 2, "sender": "BOT", "text": "请提供设备型号",
+                 "reply_to": "m1", "mention": False, "image": False, "bot": True},
+            ],
+        }
+        self.store.put(_GROUP, issue)
+        cfg = {field["key"]: field["default"] for field in FIELDS}
+        listed = self.store.issues({_GROUP: "一群"}, cfg, self.base + 5)
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["group_label"], "一群")
+        self.assertEqual(listed[0]["message_count"], 2)
+        self.assertEqual(listed[0]["messages"][0]["sender"], "甲")
+        self.assertGreater(listed[0]["activity"], 0)
 
     def test_settings_can_precede_collection_without_creating_replay_history(self):
         path = self.path.parent / "other" / "reports.sqlite3"
