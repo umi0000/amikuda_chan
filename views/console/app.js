@@ -43,7 +43,7 @@ const cleanupBefore = byId('cleanup-before');
 const cleanupStart = byId('cleanup-start');
 const cleanupEnd = byId('cleanup-end');
 const tabs = [homeTab, manageTab, byId('tab-auto'), settingsTab];
-const autoTabs = [byId('tab-auto-config'), byId('tab-auto-logs'), byId('tab-auto-replay')];
+const autoTabs = [byId('tab-auto-config'), byId('tab-auto-logs'), byId('tab-auto-live'), byId('tab-auto-replay')];
 
 const statusLabels = { running: '生成中', completed: '已完成', failed: '生成失败' };
 function coverageExplanation(source) {
@@ -869,6 +869,11 @@ const liveDialog = byId('auto-live-dialog');
 const logForm = byId('auto-log-form');
 const logList = byId('auto-log-list');
 const replayForm = byId('auto-replay-form');
+const liveTerminal = byId('auto-live-terminal');
+const liveEmpty = byId('auto-live-empty');
+let liveCursor = 0;
+let liveTimer;
+let livePrimed = false;
 const modes = { off: '关闭', observe: '观察模式', live: '自动发送' };
 const logModes = { ...modes, replay: '历史回放' };
 const logActions = { FILTER: '初筛', IGNORE: '忽略', WAIT: '等待', ASK: '追问', ANSWER: '回答', ERROR: '错误' };
@@ -886,10 +891,12 @@ let replayBusy = false;
 
 function syncAutoPanel() {
   clearTimeout(replayTimer);
+  clearTimeout(liveTimer);
   if (!autoReady || byId('auto-panel').hidden) return;
   if (!autoData) void loadAuto();
   else if (!byId('auto-logs').hidden && !logPage) void fetchAutoLogs(1);
   else if (!byId('auto-replay').hidden) void updateReplay();
+  else if (!byId('auto-live').hidden) startLiveLogs();
 }
 
 async function loadAuto() {
@@ -1070,6 +1077,61 @@ async function saveAuto(settings) {
   }
 }
 
+const liveLabels = { FILTER: 'FILTER', WAIT: 'WAIT', IGNORE: 'IGNORE', ASK: 'ASK', ANSWER: 'ANSWER', ERROR: 'ERROR' };
+const liveResult = { filtered: 'filtered', processing: 'processing', ignored: 'ignored', waiting: 'waiting', sent: 'sent', observed: 'observed', cancelled: 'cancelled', failed: 'failed', limited: 'limited', interrupted: 'interrupted' };
+
+function liveLine(log) {
+  const line = node('div', `live-line live-${log.result || 'unknown'}`);
+  const stamp = new Date(log.at * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+  const group = groupDisplay(autoData.groups.find(g => g.key === log.group) || { key: log.group });
+  const message = String(log.reason || liveResult[log.result] || '').replace(/\s+/g, ' ').trim();
+  line.append(node('span', 'live-time', stamp), node('span', 'live-group', group), node('span', 'live-action', liveLabels[log.action] || log.action || 'LOG'), node('span', 'live-result', liveResult[log.result] || log.result || ''), node('span', 'live-reason', message));
+  return line;
+}
+
+async function pollLiveLogs() {
+  if (byId('auto-live').hidden || !autoData) return;
+  try {
+    const data = await bridge.apiPost('auto/live', { after: liveCursor });
+    for (const log of data.logs || []) {
+      liveCursor = Math.max(liveCursor, log.id);
+      if (livePrimed) {
+        liveEmpty.hidden = true;
+        liveTerminal.append(liveLine(log));
+      }
+    }
+    if (byId('auto-live-follow').checked && data.logs?.length) liveTerminal.scrollTop = liveTerminal.scrollHeight;
+  } catch (error) {
+    const line = node('div', 'live-line live-failed', `连接错误：${errorMessage(error)}`);
+    liveTerminal.append(line);
+  } finally {
+    if (!byId('auto-live').hidden) liveTimer = setTimeout(pollLiveLogs, 1000);
+  }
+}
+
+function startLiveLogs() {
+  clearTimeout(liveTimer);
+  if (!livePrimed) {
+    livePrimed = true;
+    liveTerminal.querySelectorAll('.live-line').forEach(line => line.remove());
+    liveEmpty.hidden = false;
+    // Prime the cursor without dumping historical records into the terminal.
+    bridge.apiPost('auto/live', { after: 0 }).then((data) => {
+      liveCursor = data.next || liveCursor;
+      pollLiveLogs();
+    }).catch(() => { pollLiveLogs(); });
+    return;
+  }
+  pollLiveLogs();
+}
+byId('auto-live-clear').addEventListener('click', () => {
+  liveTerminal.querySelectorAll('.live-line').forEach(line => line.remove());
+  liveEmpty.hidden = false;
+  livePrimed = true;
+});
+byId('auto-live-follow').addEventListener('change', () => {
+  if (byId('auto-live-follow').checked) liveTerminal.scrollTop = liveTerminal.scrollHeight;
+});
 byId('auto-retry').addEventListener('click', loadAuto);
 byId('auto-reset').addEventListener('click', () => resetAutoFields(autoData.fields));
 autoForm.addEventListener('input', autoEdited);

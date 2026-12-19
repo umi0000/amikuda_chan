@@ -91,6 +91,7 @@ class AmikudaChan(Star):
             ("auto", "GET", self._auto_api("get")),
             ("auto", "POST", self._auto_api("save")),
             ("auto/logs", "POST", self._auto_api("logs")),
+            ("auto/live", "POST", self._auto_api("live")),
             ("auto/feedback", "POST", self._auto_api("feedback")),
             ("auto/replay", "POST", self._auto_api("replay")),
             ("settings", "POST", self.save_settings),

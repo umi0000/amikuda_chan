@@ -160,6 +160,7 @@
           <div class="tabs auto-tabs" role="tablist" aria-label="自动回复">
             <button type="button" role="tab" id="tab-auto-config" aria-selected="true" aria-controls="auto-config">回复配置</button>
             <button type="button" role="tab" id="tab-auto-logs" aria-selected="false" aria-controls="auto-logs" tabindex="-1">判断日志</button>
+            <button type="button" role="tab" id="tab-auto-live" aria-selected="false" aria-controls="auto-live" tabindex="-1">实时终端</button>
             <button type="button" role="tab" id="tab-auto-replay" aria-selected="false" aria-controls="auto-replay" tabindex="-1">历史回放</button>
           </div>
           <section id="auto-config" role="tabpanel" aria-labelledby="tab-auto-config" tabindex="0" class="card">
@@ -173,6 +174,10 @@
                 <p id="auto-config-status" class="feedback" role="status"></p>
               </div>
             </form>
+          </section>
+          <section id="auto-live" role="tabpanel" aria-labelledby="tab-auto-live" tabindex="0" class="card live-card" hidden>
+            <header class="card-header live-header"><div><h2>实时判断终端</h2><p>仅显示插件运行期间的新判断记录；不会回放历史日志。</p></div><div class="live-tools"><label class="live-toggle"><input type="checkbox" id="auto-live-follow" checked>自动滚动</label><button type="button" id="auto-live-clear" class="button secondary">清屏</button></div></header>
+            <div class="live-terminal" id="auto-live-terminal" role="log" aria-live="polite" aria-label="实时判断日志"><div class="live-empty" id="auto-live-empty">等待新的群消息判断…</div></div>
           </section>
           <section id="auto-logs" role="tabpanel" aria-labelledby="tab-auto-logs" tabindex="0" class="card" hidden>
             <header class="card-header"><div><h2>判断日志</h2><p>按判断时间筛选（北京时间）。展开记录查看详情并标记判断是否准确。</p></div></header>

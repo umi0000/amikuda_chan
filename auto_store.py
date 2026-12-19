@@ -111,6 +111,27 @@ class AutoStore(_Database):
                  json.dumps(entry, ensure_ascii=False), id, entry["group"]),
             )
 
+    def live_logs(self, after: int, groups: dict[str, str], limit: int = 200) -> dict:
+        if type(after) is not int or after < 0:
+            after = 0
+        if not groups:
+            return {"logs": [], "next": after}
+        placeholders = ",".join("?" for _ in groups)
+        with self._transaction() as db:
+            rows = db.execute(
+                f"""SELECT id, result, body, feedback FROM auto_logs
+                    WHERE id > ? AND group_key IN ({placeholders})
+                    ORDER BY id ASC LIMIT ?""",
+                (after, *groups.keys(), min(max(limit, 1), 500)),
+            ).fetchall()
+        logs = []
+        cursor = after
+        for row in rows:
+            entry = json.loads(row["body"])
+            entry.update(id=row["id"], result=row["result"], feedback=row["feedback"])
+            logs.append(entry)
+            cursor = row["id"]
+        return {"logs": logs, "next": cursor}
     def logs(self, filters: dict, groups: dict[str, str]) -> dict:
         page = filters.get("page", 1)
         if type(page) is not int or not 1 <= page <= 2**63 // _PAGE_SIZE:
