@@ -1036,11 +1036,10 @@ function renderAutoField(field) {
 function renderIssue(issue) {
   const item = node('li', 'issue-item');
   const details = node('details', 'issue-details');
-  details.open = true;
   const fallback = Array.isArray(issue.facts) && issue.facts.length ? issue.facts.slice(0, 2).join('；') : '尚未提取问题标题';
   const title = issue.title || issue.summary || fallback;
-  const heading = node('summary', '', `${title} · ${issueStatuses[issue.status] || issue.status}`);
-  const meta = node('div', 'issue-meta', `${groupDisplay({ key: issue.group, label: issue.group_label })} · Issue ${issue.id} · 更新时间 ${new Date(issue.at * 1000).toLocaleString('zh-CN', { hour12: false })}`);
+  const heading = node('summary', '', title);
+  const meta = node('div', 'issue-meta', `${groupDisplay({ key: issue.group, label: issue.group_label })} · Issue ${issue.id} · ${issueStatuses[issue.status] || issue.status} · 更新时间 ${new Date(issue.at * 1000).toLocaleString('zh-CN', { hour12: false })}`);
   const body = node('div', 'issue-body');
   const appendField = (label, value) => {
     const row = node('div', 'issue-field');
