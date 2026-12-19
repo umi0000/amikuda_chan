@@ -43,7 +43,7 @@ const cleanupBefore = byId('cleanup-before');
 const cleanupStart = byId('cleanup-start');
 const cleanupEnd = byId('cleanup-end');
 const tabs = [homeTab, manageTab, byId('tab-auto'), settingsTab];
-const autoTabs = [byId('tab-auto-config'), byId('tab-auto-logs'), byId('tab-auto-live'), byId('tab-auto-replay')];
+const autoTabs = [byId('tab-auto-config'), byId('tab-auto-logs'), byId('tab-auto-issues'), byId('tab-auto-live'), byId('tab-auto-replay')];
 
 const statusLabels = { running: '生成中', completed: '已完成', failed: '生成失败' };
 function coverageExplanation(source) {
@@ -888,6 +888,9 @@ let logPage = 0;
 let logVersion = 0;
 let replayTimer;
 let replayBusy = false;
+let issues = [];
+let issuesLoading = false;
+const issueStatuses = { OPEN: '未解决', NEED_INFO: '等待信息', WAIT_FEEDBACK: '等待反馈', RESOLVED: '已解决', EXPIRED: '已过期' };
 
 function syncAutoPanel() {
   clearTimeout(replayTimer);
@@ -896,6 +899,7 @@ function syncAutoPanel() {
   if (!autoData) void loadAuto();
   else if (!byId('auto-logs').hidden && !logPage) void fetchAutoLogs(1);
   else if (!byId('auto-replay').hidden) void updateReplay();
+  else if (!byId('auto-issues').hidden) void fetchIssues();
   else if (!byId('auto-live').hidden) startLiveLogs();
 }
 
@@ -1029,6 +1033,50 @@ function renderAutoField(field) {
   return wrapper;
 }
 
+function renderIssue(issue) {
+  const item = node('li', 'issue-item');
+  const details = node('details', 'issue-details');
+  const heading = node('summary', '', `${issue.summary || '未命名问题'} · ${issueStatuses[issue.status] || issue.status}`);
+  const meta = node('div', 'issue-meta', `${groupDisplay({ key: issue.group, label: issue.group_label })} · Issue ${issue.id} · 更新时间 ${new Date(issue.at * 1000).toLocaleString('zh-CN', { hour12: false })}`);
+  const body = node('div', 'issue-body');
+  const appendField = (label, value) => {
+    const row = node('div', 'issue-field');
+    row.append(node('strong', '', label), node('span', '', Array.isArray(value) ? value.join('、') || '无' : String(value ?? '无')));
+    body.append(row);
+  };
+  appendField('参与者', issue.participants);
+  appendField('处理者', issue.handler);
+  appendField('等待状态', issue.waiting ? `等待：${issue.waiting_for || '未指定'}` : '否');
+  appendField('事实', issue.facts);
+  appendField('已尝试', issue.attempts);
+  appendField('关键词', issue.keywords);
+  const messages = node('div', 'issue-messages');
+  messages.append(node('h3', '', `关联消息（${issue.messages?.length || 0}）`));
+  for (const message of issue.messages || []) {
+    const row = node('div', 'issue-message');
+    row.append(node('span', 'issue-message-time', new Date(message.at * 1000).toLocaleTimeString('zh-CN', { hour12: false })), node('span', 'issue-message-sender', message.sender || '未知'), node('span', '', message.text || '[非文本消息]'));
+    messages.append(row);
+  }
+  details.append(meta, body, messages);
+  item.append(details);
+  return item;
+}
+
+async function fetchIssues() {
+  if (issuesLoading || byId('auto-issues').hidden) return;
+  issuesLoading = true;
+  try {
+    const data = await bridge.apiGet('auto/issues');
+    issues = data.issues || data;
+    const group = byId('auto-issue-group').value;
+    const status = byId('auto-issue-status').value;
+    const filtered = issues.filter(issue => (!group || issue.group === group) && (!status || issue.status === status));
+    byId('auto-issue-list').replaceChildren(...filtered.map(renderIssue));
+    byId('auto-issue-empty').hidden = filtered.length > 0;
+  } finally {
+    issuesLoading = false;
+  }
+}
 function renderAuto(data) {
   const sections = new Map();
   for (const field of data.fields) {
@@ -1054,12 +1102,15 @@ function renderAuto(data) {
   updateAutoMode();
   showMessage('auto-config-status', firstLoad ? '' : '配置已保存。');
   byId('auto-current').textContent = `当前模式：${modes[data.settings.mode]} · 已选择 ${data.settings.groups.length} 个群组`;
-  for (const [select, prompt] of [[byId('auto-log-group'), '全部群组'], [byId('auto-replay-group'), '请选择群组']]) {
+  for (const [select, prompt] of [[byId('auto-issue-group'), '全部群组'], [byId('auto-replay-group'), '请选择群组']]) {
     const selected = select.value;
     select.replaceChildren(new Option(prompt, ''));
     for (const group of data.groups) select.add(new Option(groupDisplay(group), group.key));
     if (selected && data.groups.some(({ key }) => key === selected)) select.value = selected;
   }
+  byId('auto-issue-status').replaceChildren(new Option('全部状态', ''));
+  for (const [value, label] of Object.entries(issueStatuses)) byId('auto-issue-status').add(new Option(label, value));
+  if (!byId('auto-issues').hidden) void fetchIssues();
   if (firstLoad) renderReplay(data.replay);
 }
 
@@ -1164,6 +1215,9 @@ byId('auto-live-follow').addEventListener('change', () => {
   if (byId('auto-live-follow').checked) liveTerminal.scrollTop = liveTerminal.scrollHeight;
 });
 byId('auto-retry').addEventListener('click', loadAuto);
+byId('auto-issues-refresh').addEventListener('click', () => { void fetchIssues(); });
+byId('auto-issue-group').addEventListener('change', () => { void fetchIssues(); });
+byId('auto-issue-status').addEventListener('change', () => { void fetchIssues(); });
 byId('auto-reset').addEventListener('click', () => resetAutoFields(autoData.fields));
 autoForm.addEventListener('input', autoEdited);
 autoForm.addEventListener('invalid', (event) => { event.target.closest('details').open = true; }, true);

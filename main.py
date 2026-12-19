@@ -89,6 +89,7 @@ class AmikudaChan(Star):
         routes: tuple[tuple[str, str, Callable], ...] = (
             ("bootstrap", "GET", self.bootstrap),
             ("auto", "GET", self._auto_api("get")),
+            ("auto/issues", "GET", self._auto_api("issues")),
             ("auto", "POST", self._auto_api("save")),
             ("auto/logs", "POST", self._auto_api("logs")),
             ("auto/live", "POST", self._auto_api("live")),

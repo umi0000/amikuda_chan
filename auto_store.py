@@ -65,6 +65,25 @@ class AutoStore(_Database):
                 "SELECT body FROM auto_issues WHERE group_key = ? ORDER BY at DESC, issue_id",
                 (group,),
             )]
+    def issues(self, groups: dict[str, str], cfg: dict, now: int) -> list[dict]:
+        if not groups:
+            return []
+        placeholders = ",".join("?" for _ in groups)
+        with self._transaction() as db:
+            rows = db.execute(
+                f"""SELECT group_key, body FROM auto_issues
+                    WHERE group_key IN ({placeholders})
+                    ORDER BY at DESC, issue_id
+                    LIMIT 500""",
+                tuple(groups.keys()),
+            ).fetchall()
+        result = []
+        for row in rows:
+            issue = json.loads(row["body"])
+            issue["group"] = row["group_key"]
+            issue["group_label"] = groups[row["group_key"]]
+            result.append(issue)
+        return result
 
     def put(self, group: str, issue: dict) -> None:
         with self._transaction(write=True) as db:

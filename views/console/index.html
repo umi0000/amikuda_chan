@@ -160,6 +160,7 @@
           <div class="tabs auto-tabs" role="tablist" aria-label="自动回复">
             <button type="button" role="tab" id="tab-auto-config" aria-selected="true" aria-controls="auto-config">回复配置</button>
             <button type="button" role="tab" id="tab-auto-logs" aria-selected="false" aria-controls="auto-logs" tabindex="-1">判断日志</button>
+            <button type="button" role="tab" id="tab-auto-issues" aria-selected="false" aria-controls="auto-issues" tabindex="-1">问题列表</button>
             <button type="button" role="tab" id="tab-auto-live" aria-selected="false" aria-controls="auto-live" tabindex="-1">实时终端</button>
             <button type="button" role="tab" id="tab-auto-replay" aria-selected="false" aria-controls="auto-replay" tabindex="-1">历史回放</button>
           </div>
@@ -178,6 +179,12 @@
           <section id="auto-live" role="tabpanel" aria-labelledby="tab-auto-live" tabindex="0" class="card live-card" hidden>
             <header class="card-header live-header"><div><h2>实时判断终端</h2><p>仅显示插件运行期间的新判断记录；不会回放历史日志。</p></div><div class="live-tools"><label class="live-toggle"><input type="checkbox" id="auto-live-follow" checked>自动滚动</label><button type="button" id="auto-live-clear" class="button secondary">清屏</button></div></header>
             <div class="live-terminal" id="auto-live-terminal" role="log" aria-live="polite" aria-label="实时判断日志"><div class="live-empty" id="auto-live-empty">等待新的群消息判断…</div></div>
+          </section>
+          <section id="auto-issues" role="tabpanel" aria-labelledby="tab-auto-issues" tabindex="0" class="card" hidden>
+            <header class="card-header"><div><h2>问题列表</h2><p>展示当前已建立的问题、关联消息和内部状态。数据按问题更新时间排序。</p></div><button type="button" id="auto-issues-refresh" class="button secondary">刷新</button></header>
+            <div class="issue-filters"><label class="field"><span>群组</span><select id="auto-issue-group"></select></label><label class="field"><span>状态</span><select id="auto-issue-status"><option value="">全部状态</option></select></label></div>
+            <ol id="auto-issue-list" class="issue-list" aria-label="问题列表"></ol>
+            <p id="auto-issue-empty" class="list-state" hidden>暂无已建立的问题。</p>
           </section>
           <section id="auto-logs" role="tabpanel" aria-labelledby="tab-auto-logs" tabindex="0" class="card" hidden>
             <header class="card-header"><div><h2>判断日志</h2><p>按判断时间筛选（北京时间）。展开记录查看详情并标记判断是否准确。</p></div></header>
