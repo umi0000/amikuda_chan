@@ -1,7 +1,7 @@
 name: astrbot_plugin_amikuda_chan
 display_name: 校园网答疑控制台
 desc: 校园网群聊报告、消息管理、自动答疑与判断回放。
-version: v0.2.5
+version: v0.2.0
 author: umi
 astrbot_version: ">=4.29.4,<5"
 views:

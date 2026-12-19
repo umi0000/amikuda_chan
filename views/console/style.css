@@ -355,20 +355,12 @@ dialog::backdrop { background: var(--shade); }
 .auto-default:hover { background: var(--accent-wash); }
 .auto-section > .auto-default { margin-block: 8px; }
 .auto-field .hint, .auto-field .notice { margin-top: 6px; }
-.issue-list { list-style: none; padding: 0 24px; }
-.issue-card { border-block-start: 1px solid var(--line); padding-block: 8px; }
-.issue-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding-block: 8px; font-weight: 650; }
-.issue-summary:hover { color: var(--accent-ink); }
-.issue-title { min-width: min(100%, 260px); flex: 1 1 280px; overflow-wrap: anywhere; }
-.issue-summary .managed-meta { margin-top: 0; }
-.issue-content { padding: 8px 0 20px; }
-.issue-content .detail-meta { margin-bottom: 20px; }
-.issue-message-section { border-top: 1px solid var(--line); padding-top: 16px; }
-.issue-message-section h3 { margin-bottom: 8px; }
-.issue-messages { margin: 0; padding-left: 24px; }
-.issue-message { padding: 12px 0 12px 6px; }
-.issue-message + .issue-message { border-top: 1px solid var(--line); }
-.issue-message-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.auto-log { border-block-start: 1px solid var(--line); padding-block: 6px; }
+.auto-log .badge { margin-inline-start: 8px; }
+.auto-log summary .managed-meta { display: block; font-weight: 400; }
+.auto-log .detail-section { max-height: 52vh; overflow: auto; }
+.auto-log-details dt { overflow-wrap: anywhere; }
+.auto-log-details dd + dt { margin-top: 12px; }
 .live-card { width: min(calc(100vw - 64px), 1440px); margin-left: 50%; transform: translateX(-50%); overflow: hidden; }
 .live-header { background: var(--wash); }
 .live-tools { display: flex; align-items: center; gap: 12px; }

@@ -80,18 +80,15 @@ class AmikudaChan(Star):
     async def initialize(self) -> None:
         path = StarTools.get_data_dir(PLUGIN_NAME)
         path.mkdir(parents=True, exist_ok=True)
-        try:
-            await asyncio.wait_for(self._refresh_names(), timeout=3)
-        except (asyncio.TimeoutError, Exception) as exc:
-            logger.warning(f"{PLUGIN_NAME}: 群聊名称读取失败，使用群号回退 ({type(exc).__name__})")
+        await self._refresh_names()
         self._store = Store(path / "reports.sqlite3")
         await asyncio.to_thread(self._store.open, self._groups, int(time.time()), self._retention)
         self._auto = AutoService(self, path / "reports.sqlite3")
         await self._auto.open()
         self._heartbeat_task = asyncio.create_task(self._heartbeat())
         routes: tuple[tuple[str, str, Callable], ...] = (
+            ("bootstrap", "GET", self.bootstrap),
             ("auto", "GET", self._auto_api("get")),
-            ("auto/issues", "GET", self._auto_api("issues")),
             ("auto", "POST", self._auto_api("save")),
             ("auto/logs", "POST", self._auto_api("logs")),
             ("auto/live", "POST", self._auto_api("live")),
@@ -115,7 +112,7 @@ class AmikudaChan(Star):
             if self._closing:
                 return error_response("插件正在重载。", status_code=503)
             try:
-                data = {} if action in ("get", "issues") else await request.json(default={})
+                data = {} if action == "get" else await request.json(default={})
                 if action == "get" and any(k == v for k, v in self._groups.items()):
                     await self._refresh_names(lookup=True)
                 return json_response(await self._auto.api(action, data))

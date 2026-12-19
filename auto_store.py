@@ -5,7 +5,6 @@ import sqlite3
 from collections.abc import Iterator
 from datetime import datetime
 
-from .auto_route import activity
 from .message_management import date_boundary
 from .reporting import DAY, SHANGHAI
 from .storage import _Database
@@ -67,30 +66,6 @@ class AutoStore(_Database):
                 (group,),
             )]
 
-    def issues(self, groups: dict[str, str], cfg: dict, now: int) -> list[dict]:
-        if not groups:
-            return []
-        placeholders = ",".join("?" for _ in groups)
-        with self._transaction() as db:
-            rows = db.execute(
-                f"SELECT group_key, body FROM auto_issues WHERE group_key IN ({placeholders})",
-                tuple(groups),
-            ).fetchall()
-        issues = []
-        for row in rows:
-            issue = json.loads(row["body"])
-            messages = issue.get("messages", [])
-            issue.update(
-                group=row["group_key"],
-                group_label=groups[row["group_key"]],
-                activity=activity(issue, now, cfg),
-                message_count=len(messages),
-                oldest_at=min((message["at"] for message in messages), default=issue["at"]),
-                latest_at=max((message["at"] for message in messages), default=issue["at"]),
-            )
-            issues.append(issue)
-        return sorted(issues, key=lambda item: (item["activity"], item["latest_at"], item["id"]), reverse=True)
-
     def put(self, group: str, issue: dict) -> None:
         with self._transaction(write=True) as db:
             oldest = _oldest_retained(db, group, issue)
@@ -142,16 +117,13 @@ class AutoStore(_Database):
         if not groups:
             return {"logs": [], "next": after}
         placeholders = ",".join("?" for _ in groups)
-        order = "DESC" if after == 0 else "ASC"
         with self._transaction() as db:
             rows = db.execute(
                 f"""SELECT id, result, body, feedback FROM auto_logs
                     WHERE id > ? AND group_key IN ({placeholders})
-                    ORDER BY id {order} LIMIT ?""",
+                    ORDER BY id ASC LIMIT ?""",
                 (after, *groups.keys(), min(max(limit, 1), 500)),
             ).fetchall()
-        if after == 0:
-            rows = list(reversed(rows))
         logs = []
         cursor = after
         for row in rows:

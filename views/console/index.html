@@ -159,7 +159,7 @@
         <div id="auto-workspace" hidden>
           <div class="tabs auto-tabs" role="tablist" aria-label="自动回复">
             <button type="button" role="tab" id="tab-auto-config" aria-selected="true" aria-controls="auto-config">回复配置</button>
-            <button type="button" role="tab" id="tab-auto-issues" aria-selected="false" aria-controls="auto-issues" tabindex="-1">问题列表</button>
+            <button type="button" role="tab" id="tab-auto-logs" aria-selected="false" aria-controls="auto-logs" tabindex="-1">判断日志</button>
             <button type="button" role="tab" id="tab-auto-live" aria-selected="false" aria-controls="auto-live" tabindex="-1">实时终端</button>
             <button type="button" role="tab" id="tab-auto-replay" aria-selected="false" aria-controls="auto-replay" tabindex="-1">历史回放</button>
           </div>
@@ -176,20 +176,32 @@
             </form>
           </section>
           <section id="auto-live" role="tabpanel" aria-labelledby="tab-auto-live" tabindex="0" class="card live-card" hidden>
-            <header class="card-header live-header"><div><h2>实时判断终端</h2><p>显示最近的判断记录，并持续接收新的判断结果。</p></div><div class="live-tools"><label class="live-toggle"><input type="checkbox" id="auto-live-follow" checked>自动滚动</label><button type="button" id="auto-live-clear" class="button secondary">清屏</button></div></header>
-            <div class="live-terminal" id="auto-live-terminal" role="log" aria-live="polite" aria-label="实时判断日志"><div class="live-empty" id="auto-live-empty">暂无判断记录，等待新的群消息判断…</div></div>
+            <header class="card-header live-header"><div><h2>实时判断终端</h2><p>仅显示插件运行期间的新判断记录；不会回放历史日志。</p></div><div class="live-tools"><label class="live-toggle"><input type="checkbox" id="auto-live-follow" checked>自动滚动</label><button type="button" id="auto-live-clear" class="button secondary">清屏</button></div></header>
+            <div class="live-terminal" id="auto-live-terminal" role="log" aria-live="polite" aria-label="实时判断日志"><div class="live-empty" id="auto-live-empty">等待新的群消息判断…</div></div>
           </section>
-          <section id="auto-issues" role="tabpanel" aria-labelledby="tab-auto-issues" tabindex="0" class="card" hidden>
-            <header class="card-header"><div><h2>问题列表</h2><p>只显示机器人已经确认并持续跟踪的问题；展开问题可查看状态、活跃度、处理信息和相关消息。</p></div><button type="button" id="auto-issue-refresh" class="button secondary">刷新问题</button></header>
-            <div class="manage-body">
-              <fieldset class="manage-filters">
-                <label class="field"><span>群组</span><select id="auto-issue-group"><option value="">全部群组</option></select></label>
-                <label class="field"><span>问题状态</span><select id="auto-issue-status"><option value="">全部状态</option></select></label>
+          <section id="auto-logs" role="tabpanel" aria-labelledby="tab-auto-logs" tabindex="0" class="card" hidden>
+            <header class="card-header"><div><h2>判断日志</h2><p>按判断时间筛选（北京时间）。展开记录查看详情并标记判断是否准确。</p></div></header>
+            <form id="auto-log-form" class="manage-body">
+              <fieldset id="auto-log-fields" class="manage-filters">
+                <label class="field"><span>群组</span><select id="auto-log-group" name="group"></select></label>
+                <label class="field"><span>模式</span><select id="auto-log-mode" name="mode"></select></label>
+                <label class="field"><span>判断动作</span><select id="auto-log-action" name="action"></select></label>
+                <label class="field"><span>执行结果</span><select id="auto-log-result" name="result"></select></label>
+                <label class="field"><span>开始日期</span><input type="date" name="start"></label>
+                <label class="field"><span>结束日期（含当天）</span><input type="date" name="end"></label>
               </fieldset>
-              <p id="auto-issue-status-message" class="feedback" role="status"></p>
-              <p id="auto-issue-error" class="notice" role="alert" hidden></p>
-            </div>
-            <ol id="auto-issue-list" class="issue-list" aria-label="当前问题"></ol>
+              <div class="manage-actions">
+                <button type="submit" id="auto-log-query" class="button primary">查询日志</button>
+                <p id="auto-log-status" class="feedback" role="status"></p>
+              </div>
+              <p id="auto-log-error" class="notice" role="alert" hidden></p>
+            </form>
+            <ol id="auto-log-list" class="managed-messages" aria-label="判断记录"></ol>
+            <nav class="manage-pagination" aria-label="判断日志分页">
+              <button type="button" id="auto-log-prev" class="button secondary" disabled>上一页</button>
+              <span id="auto-log-page" class="hint" role="status"></span>
+              <button type="button" id="auto-log-next" class="button secondary" disabled>下一页</button>
+            </nav>
           </section>
           <section id="auto-replay" role="tabpanel" aria-labelledby="tab-auto-replay" tabindex="0" class="card" hidden>
             <header class="card-header"><div><h2>历史回放</h2><p>使用已保存的模型和提示词，按时间顺序处理插件归档。日期按北京时间计算。</p></div></header>
@@ -207,7 +219,7 @@
                 <p id="auto-replay-status" class="feedback" role="status"></p>
               </div>
               <p id="auto-replay-error" class="notice" role="alert" hidden></p>
-              <button type="button" id="auto-replay-logs" class="button secondary">查看问题列表</button>
+              <button type="button" id="auto-replay-logs" class="button secondary">查看回放日志</button>
             </form>
           </section>
         </div>
