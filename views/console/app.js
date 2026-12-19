@@ -1067,7 +1067,7 @@ function renderIssue(issue) {
     row.append(node('span', 'issue-message-time', new Date(message.at * 1000).toLocaleTimeString('zh-CN', { hour12: false })), node('span', 'issue-message-sender', identity), node('span', '', message.text || '[非文本消息]'));
     messages.append(row);
   }
-  details.append(meta, body, messages);
+  details.append(heading, meta, body, messages);
   item.append(details);
   return item;
 }
